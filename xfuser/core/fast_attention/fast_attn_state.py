@@ -85,7 +85,10 @@ def get_fast_attn_threshold() -> float:
 
 def get_fast_attn_window_size() -> int:
     """Return the fast attention window size."""
-    return get_fast_attn_state().window_size
+    state = get_fast_attn_state()
+    if state is None:
+        return 64  # default window size when state is not initialized
+    return state.window_size
 
 
 def get_fast_attn_coco_path() -> Optional[str]:

@@ -4,7 +4,7 @@ import inspect
 import math
 import torch.nn.functional as F
 from enum import Enum
-from xfuser.envs import PACKAGES_CHECKER, environment_variables
+from xfuser.envs import PACKAGES_CHECKER, environment_variables, _is_cuda, _is_npu, get_device as _get_device
 from xfuser.core.distributed.ssta import (
     setup_ssta,
     get_sparse_mask,
@@ -96,10 +96,12 @@ def _build_hadamard_matrix(block_r, dtype=torch.bfloat16, allow_sylvester_fallba
 
 def _replicate_hadamard_per_device(hadamard):
     """Replicate a single Hadamard matrix on each available device, keyed by
-    torch.device (all GPUs if CUDA is available, else CPU). A None matrix maps
-    to None on every device."""
-    if torch.cuda.is_available():
-        devices = [torch.device(f"cuda:{i}") for i in range(torch.cuda.device_count())]
+    torch.device (all GPUs if CUDA is available, NPU if available, else CPU).
+    A None matrix maps to None on every device."""
+    if _is_cuda():
+        devices = [_get_device(i) for i in range(torch.cuda.device_count())]
+    elif _is_npu():
+        devices = [_get_device(i) for i in range(torch.npu.device_count())]
     else:
         devices = [torch.device("cpu")]
     return {
@@ -119,6 +121,8 @@ def _aiter_hadamard_matrix(block_r, allow_sylvester_fallback=True):
 def _get_mla_cache_device_key(device):
     if device.type == "cuda":
         return (device.type, torch.cuda.current_device() if device.index is None else device.index)
+    elif device.type == "npu":
+        return (device.type, torch.npu.current_device() if device.index is None else device.index)
     return (device.type, device.index)
 
 _MLA_PREFILL_QK_HEAD_DIM = 192
@@ -960,7 +964,7 @@ def _get_cached_te_fp8_dot_product_attention(
         qkv_format="bshd",
         attn_mask_type=attn_mask_type,
         attention_dropout=0.0,
-    ).to(torch.device("cuda", device_index)).eval()
+    ).to(_get_device(device_index)).eval()
 
 @register_attention_function(AttentionBackendType.NVTE_FP8)
 def _nvte_fp8_flash_attn_call(query, key, value, dropout_p, is_causal, attention_kwargs=None):

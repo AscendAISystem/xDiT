@@ -170,20 +170,39 @@ class xFuserFastAttention:
                     is_causal=False,
                 ).transpose(1, 2)
             elif method.has(FastAttnMethod.FULL_ATTN):
-                assert flash_attn is not None, f"FlashAttention is not available, please install flash_attn"
-                all_hidden_states = flash_attn.flash_attn_func(query, key, value)
-                if need_compute_residual:
-                    # Compute the full-window attention residual
-                    w_hidden_states = flash_attn.flash_attn_func(query, key, value, window_size=self.window_size)
-                    window_residual = all_hidden_states - w_hidden_states
-                    if method.has(FastAttnMethod.CFG_SHARE):
-                        window_residual = torch.cat([window_residual, window_residual], dim=0)
-                    # Save the residual for usage in follow-up steps
-                    attn.cached_residual = window_residual
-                hidden_states = all_hidden_states
+                if flash_attn is not None:
+                    all_hidden_states = flash_attn.flash_attn_func(query, key, value)
+                    if need_compute_residual:
+                        # Compute the full-window attention residual
+                        w_hidden_states = flash_attn.flash_attn_func(query, key, value, window_size=self.window_size)
+                        window_residual = all_hidden_states - w_hidden_states
+                        if method.has(FastAttnMethod.CFG_SHARE):
+                            window_residual = torch.cat([window_residual, window_residual], dim=0)
+                        # Save the residual for usage in follow-up steps
+                        attn.cached_residual = window_residual
+                    hidden_states = all_hidden_states
+                else:
+                    # Fallback to SDPA when flash_attn is not available (e.g., on NPU)
+                    hidden_states = F.scaled_dot_product_attention(
+                        query.transpose(1, 2),
+                        key.transpose(1, 2),
+                        value.transpose(1, 2),
+                        dropout_p=0.0,
+                        is_causal=False,
+                    ).transpose(1, 2)
             elif method.has(FastAttnMethod.RESIDUAL_WINDOW_ATTN):
-                w_hidden_states = flash_attn.flash_attn_func(query, key, value, window_size=self.window_size)
-                hidden_states = w_hidden_states + attn.cached_residual[:batch_size].view_as(w_hidden_states)
+                if flash_attn is not None:
+                    w_hidden_states = flash_attn.flash_attn_func(query, key, value, window_size=self.window_size)
+                    hidden_states = w_hidden_states + attn.cached_residual[:batch_size].view_as(w_hidden_states)
+                else:
+                    # Fallback to SDPA when flash_attn is not available (e.g., on NPU)
+                    hidden_states = F.scaled_dot_product_attention(
+                        query.transpose(1, 2),
+                        key.transpose(1, 2),
+                        value.transpose(1, 2),
+                        dropout_p=0.0,
+                        is_causal=False,
+                    ).transpose(1, 2)
 
             hidden_states = hidden_states.reshape(batch_size, -1, attn.heads * head_dim)
             hidden_states = hidden_states.to(query.dtype)
