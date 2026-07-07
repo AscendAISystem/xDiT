@@ -237,12 +237,12 @@ class PackagesEnvChecker:
 
 
     def check_flash_attn(self):
-        if not torch.cuda.is_available():
+        # Check NPU first — avoid calling torch.cuda.* on NPU
+        if _is_npu():
+            logger.info("flash_attn is not available on NPU, skipping")
             return False
 
-        # Check if torch_npu is available
-        if _is_npu():
-            logger.info("flash_attn is not ready on torch_npu for now")
+        if not torch.cuda.is_available():
             return False
 
         if _is_musa():
@@ -389,11 +389,15 @@ class PackagesEnvChecker:
         return self.packages_info
 
     def _on_mi3xx(self):
+        if not torch.cuda.is_available():
+            return False
         device = torch.cuda.current_device()
         gcn_arch_name = torch.cuda.get_device_properties(device).gcnArchName
         return any(arch in gcn_arch_name for arch in ["gfx950", "gfx942"])
 
     def _on_rdna4(self):
+        if not torch.cuda.is_available():
+            return False
         device = torch.cuda.current_device()
         gcn_arch_name = torch.cuda.get_device_properties(device).gcnArchName
         return any(arch in gcn_arch_name for arch in ["gfx1200", "gfx1201"])

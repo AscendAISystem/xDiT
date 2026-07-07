@@ -59,6 +59,9 @@ if HAS_LONG_CTX_ATTN:
 
 
 def is_v100():
+    from xfuser.envs import _is_npu
+    if _is_npu():
+        return False
     if not torch.cuda.is_available():
         return False
     device_name = torch.cuda.get_device_name(torch.cuda.current_device())
