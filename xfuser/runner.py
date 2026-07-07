@@ -17,6 +17,7 @@ if not os.environ.get("RANK"):
     os.environ["MASTER_PORT"] = "12355"
 
 
+from xfuser.envs import _is_npu, _is_cuda
 from xfuser.model_executor.models.runner_models.base_model import (
     MODEL_REGISTRY,
     xFuserModel,
@@ -90,10 +91,16 @@ class xFuserModelRunner:
     def cleanup(self) -> None:
         """ Cleanup resources after model execution """
         torch.compiler.reset()
-        torch.cuda.synchronize()
+        if _is_npu():
+            torch.npu.synchronize()
+        elif _is_cuda():
+            torch.cuda.synchronize()
         del self.model.pipe
         gc.collect()
-        torch.cuda.empty_cache()
+        if _is_npu():
+            torch.npu.empty_cache()
+        elif _is_cuda():
+            torch.cuda.empty_cache()
         get_runtime_state().destroy_distributed_env()
         log("Cleaned up resources.")
 

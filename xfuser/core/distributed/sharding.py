@@ -16,6 +16,7 @@ Functions:
     - shard_component: Generic transformer block sharding
 """
 import logging
+import os
 from functools import partial
 from typing import Callable, Iterable, Optional
 
@@ -29,17 +30,21 @@ from torch.distributed.fsdp import (
 from torch.distributed.fsdp.wrap import lambda_auto_wrap_policy
 from torch.distributed.device_mesh import DeviceMesh
 
+from xfuser import envs
+
 
 logger = logging.getLogger(__name__)
 
 
 def _make_mesh(
     process_group: Optional[torch.distributed.ProcessGroup],
-    device_type: str = "cuda",
+    device_type: Optional[str] = None,
 ):
     """Wrap an existing ProcessGroup as a 1-D DeviceMesh without creating a new NCCL communicator."""
     if process_group is None:
         return None
+    if device_type is None:
+        device_type = envs.get_device_name()
     return DeviceMesh.from_group(process_group, device_type)
 
 
@@ -112,7 +117,8 @@ def shard_dit(
         ... )
     """
     # Move any non-FSDP submodules to device (but NOT the blocks, they're already handled)
-    device = f"cuda:{local_rank}" if torch.cuda.is_available() else "cpu"
+    device_name = envs.get_device_name()
+    device = f"{device_name}:{local_rank}" if device_name != "cpu" else "cpu"
     children_to_device(transformer, device, [block_attr])
 
     transformer = shard_component(
@@ -168,7 +174,8 @@ def shard_t5_encoder(
         ... )
     """
     # Move any non-FSDP submodules to device (but NOT the block_attr, they're already handled)
-    device = f"cuda:{local_rank}" if torch.cuda.is_available() else "cpu"
+    device_name = envs.get_device_name()
+    device = f"{device_name}:{local_rank}" if device_name != "cpu" else "cpu"
     children_to_device(transformer.encoder, device, [block_attr])
     children_to_device(transformer, device, ["encoder"])
 
@@ -264,8 +271,10 @@ def shard_component(
     """
     use_fsdp2 = quantize_fn is not None or memory_efficient_init
 
-    if device_id is None and torch.cuda.is_available():
-        device_id = torch.cuda.current_device()
+    if device_id is None:
+        device_name = envs.get_device_name()
+        if device_name != "cpu":
+            device_id = int(os.environ.get("LOCAL_RANK", 0))
 
     wrapped_blocks = []
     for wrap_attr in wrap_attrs:
@@ -290,7 +299,7 @@ def shard_component(
     # FSDP2: Required for torchao quantized tensors, or when use_fsdp2=True for
     # sequential block-by-block init to reduce peak GPU memory during model load.
     from torch.distributed._composable.fsdp import fully_shard, CPUOffloadPolicy  # noqa: PLC0415
-    device_type = "cuda" if torch.cuda.is_available() else "cpu"
+    device_type = envs.get_device_name()
     device_str = f"{device_type}:{device_id}"
     mesh = _make_mesh(process_group, device_type)
     cpu_offload = CPUOffloadPolicy() if offload_policy == "cpu" else None
