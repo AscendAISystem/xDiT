@@ -60,6 +60,7 @@ if HAS_LONG_CTX_ATTN:
 
 def is_v100():
     from xfuser.envs import _is_npu
+    # NPU 无 V100 概念，直接返回 False
     if _is_npu():
         return False
     if not torch.cuda.is_available():
