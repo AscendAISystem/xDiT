@@ -16,6 +16,7 @@ from xfuser.envs import (
     PACKAGES_CHECKER,
     _TORCH_GROUPNORM,
     get_platform,
+    get_device_name,
     _is_hip,
     _is_cuda,
     _is_npu,
