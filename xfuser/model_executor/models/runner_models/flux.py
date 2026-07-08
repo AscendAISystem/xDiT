@@ -79,6 +79,12 @@ class xFuserFluxModel(xFuserModel):
         },
     )
 
+    def _customize_settings(self, config: xFuserArgs) -> None:
+        # If a local path is provided, use it for model loading
+        model_path = config.model
+        if model_path and (model_path.startswith('/') or model_path.startswith('.')):
+            self.settings.model_name = model_path
+
     def _post_load_and_state_initialization(self, input_args: dict) -> None:
         super()._post_load_and_state_initialization(input_args)
         if self.config.use_parallel_vae:

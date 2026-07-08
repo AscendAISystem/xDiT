@@ -3,6 +3,7 @@ V4_inference_1npu: Single-card PixArt inference test on NPU.
 """
 import time
 import os
+import sys
 import torch
 import torch.distributed
 from xfuser import xFuserPixArtAlphaPipeline, xFuserArgs
@@ -25,7 +26,11 @@ def main():
     local_rank = get_world_group().local_rank
     device = get_device(local_rank)
 
-    # Load pipeline and move to the correct device (NPU)
+    print(f"[V4] Device type: {device.type}")
+    print(f"[V4] Device name: {get_device_name()}")
+    print(f"[V4] Is NPU: {_is_npu()}")
+
+    # Load pipeline and move to NPU
     pipe = xFuserPixArtAlphaPipeline.from_pretrained(
         pretrained_model_name_or_path=engine_config.model_config.model,
         engine_config=engine_config,
@@ -33,8 +38,7 @@ def main():
     ).to(device)
 
     # Verify device is NPU
-    print(f"[V4] Model device check: {pipe.device}")
-    print(f"[V4] Device type: {device.type}")
+    print(f"[V4] Model device: {pipe.device}")
 
     pipe.prepare_run(input_config)
 
@@ -52,8 +56,12 @@ def main():
     end_time = time.time()
     elapsed_time = end_time - start_time
 
+    # Check output validity
+    images_count = len(output.images) if hasattr(output, 'images') and output.images else 0
+    output_not_none = output is not None and images_count > 0
+
     # Save output image
-    if input_config.output_type == "pil":
+    if output_not_none and input_config.output_type == "pil":
         if is_dp_last_group():
             os.makedirs("results", exist_ok=True)
             for i, image in enumerate(output.images):
@@ -64,13 +72,19 @@ def main():
     if get_world_group().rank == get_world_group().world_size - 1:
         print(f"[V4] generation completed in {elapsed_time:.2f} sec")
         print(f"[V4] output type: {type(output)}")
-        print(f"[V4] images count: {len(output.images) if hasattr(output, 'images') else 0}")
+        print(f"[V4] images count: {images_count}")
 
-    # Store validation info for result parsing
+    # Structured results for parsing
     print(f"[V4_RESULT] device_type={device.type}")
-    print(f"[V4_RESULT] output_not_none={output is not None}")
-    print(f"[V4_RESULT] images_count={len(output.images) if hasattr(output, 'images') and output.images else 0}")
+    print(f"[V4_RESULT] is_npu={_is_npu()}")
+    print(f"[V4_RESULT] output_not_none={output_not_none}")
+    print(f"[V4_RESULT] images_count={images_count}")
     print(f"[V4_RESULT] exit_code=0")
+
+    # Memory check
+    if _is_npu():
+        memory_allocated = torch.npu.max_memory_allocated(device=device) / (1024 * 1024)
+        print(f"[V4_RESULT] max_memory_mb={memory_allocated:.2f}")
 
     get_runtime_state().destroy_distributed_env()
 

@@ -46,10 +46,16 @@ class xFuserModelRunner:
 
     def _select_model(self, model_name: str, config: xFuserArgs) -> xFuserModel:
         """ Select and instantiate model from registry"""
-        model = MODEL_REGISTRY.get(model_name, None)
-        if not model:
+        model_cls = MODEL_REGISTRY.get(model_name, None)
+        if model_cls is None:
+            # Handle local paths by extracting the base name
+            # e.g., "/home/model_weight/FLUX.1-dev" -> "FLUX.1-dev"
+            import os
+            base_name = os.path.basename(os.path.normpath(model_name))
+            model_cls = MODEL_REGISTRY.get(base_name, None)
+        if not model_cls:
             raise ValueError(f"Model {model_name} not found in registry.")
-        return model(config)
+        return model_cls(config)
 
 
     def initialize(self, input_args: dict) -> None:

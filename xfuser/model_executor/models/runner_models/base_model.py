@@ -682,6 +682,9 @@ class xFuserModel(abc.ABC):
                 self.settings.fp8_precision_overrides,
                 self.settings.fp8_precision_override_suffixes,
             )
+        # Determine device string dynamically (e.g. "cuda:0" or "npu:0")
+        device_str = f"{get_device_name()}:{local_rank}"
+
         # FSDP path handles device placement and quantization (per-block for FSDP2).
         if self.config.fully_shard_degree > 1:
             self._shard_model_with_fsdp()
@@ -695,10 +698,10 @@ class xFuserModel(abc.ABC):
                 for module_name in self.settings.fp8_gemm_module_list:
                     log(f"Quantizing {module_name} to FP8 block-scale (AITER)...")
                     quantize_linear_layers_to_fp8_blockscale(
-                        rgetattr(self.pipe, module_name), device=f"cuda:{local_rank}"
+                        rgetattr(self.pipe, module_name), device=device_str
                     )
             if not offload_requested:
-                self.pipe = self.pipe.to(f"cuda:{local_rank}")
+                self.pipe = self.pipe.to(device_str)
             if self.config.use_fp4_gemms:
                 if _is_cuda():
                     self._setup_nvfp4_gemms(local_rank=local_rank)
@@ -707,12 +710,12 @@ class xFuserModel(abc.ABC):
             if self.config.use_fp8_gemms and not _use_aiter_fp8_rdna4():
                 for module_name in self.settings.fp8_gemm_module_list:
                     log(f"Quantizing {module_name} to FP8 (torchao)...")
-                    quantize_linear_layers_to_fp8(rgetattr(self.pipe, module_name), device=f"cuda:{local_rank}")
+                    quantize_linear_layers_to_fp8(rgetattr(self.pipe, module_name), device=device_str)
             if self.config.use_int8_gemms:
                 for module_name in self.settings.int8_gemm_module_list:
                     log(f"Quantizing {module_name} to W8A8 INT8 (torchao)...")
                     quantize_linear_layers_to_int8(
-                        rgetattr(self.pipe, module_name), device=f"cuda:{local_rank}",
+                        rgetattr(self.pipe, module_name), device=device_str,
                         min_layer_size=512,
                     )
 
@@ -765,7 +768,7 @@ class xFuserModel(abc.ABC):
             else:
                 log(f"Skipping FSDP wrapping for {component_name}...")
                 if hasattr(component, "to"):
-                    component.to(f"cuda:{local_rank}")
+                    component.to(device_str)
                 else:
                     log(f"Component {component_name} has no .to() method, skipping device move.")
                     pass
@@ -774,13 +777,13 @@ class xFuserModel(abc.ABC):
         # that lacks _hf_hook, returning self.device (= first module's .device).
         # With CPUOffloadPolicy, text_encoder.device = cpu, breaking latent generation.
         # Fix: give every nn.Module component a minimal _hf_hook so _execution_device
-        # continues past them, with cpu-offloaded components advertising cuda.
+        # continues past them, with cpu-offloaded components advertising the active device.
         cpu_offloaded = {
             name for name, s in self.settings.fsdp_strategy.items()
             if s.get("offload_policy") == "cpu"
         }
         if cpu_offloaded:
-            cuda_device = f"cuda:{local_rank}"
+            active_device = device_str
 
             class _ExecDeviceHook:
                 def __init__(self, execution_device):
@@ -791,7 +794,7 @@ class xFuserModel(abc.ABC):
                     continue
                 if not hasattr(component, "_hf_hook"):
                     component._hf_hook = _ExecDeviceHook(
-                        cuda_device if name in cpu_offloaded else None
+                        active_device if name in cpu_offloaded else None
                     )
 
     def _log_fp8_overrides(self, prefixes, suffixes) -> None:
@@ -824,7 +827,8 @@ class xFuserModel(abc.ABC):
         if not (self.config.use_fp4_gemms or self.config.use_fp8_gemms or self.config.use_int8_gemms):
             return None
 
-        device = f"cuda:{local_rank}"
+        from xfuser.envs import get_device_name as _get_dev_name
+        device = f"{_get_dev_name()}:{local_rank}"
         fp4_list = set(self.settings.fp4_gemm_module_list or [])
         fp8_list = set(self.settings.fp8_gemm_module_list or [])
         fp8_overrides = self.settings.fp8_precision_overrides or ()
@@ -879,6 +883,8 @@ class xFuserModel(abc.ABC):
         return quantize_fn
 
     def _setup_mxfp4_gemms(self, local_rank):
+        from xfuser.envs import get_device_name as _get_dev_name
+        _dev_str = f"{_get_dev_name()}:{local_rank}"
         for module_name in self.settings.fp4_gemm_module_list:
             # Certain models benefit from a hybrid quantization strategy: applying FP8 to
             # a number of transformer blocks while using FP4 for others. This mixed-precision
@@ -890,7 +896,7 @@ class xFuserModel(abc.ABC):
                 fp8_layers=self.settings.fp8_precision_overrides,
                 fp8_suffix_layers=self.settings.fp8_precision_override_suffixes,
                 use_hybrid_schedule=self.config.use_hybrid_gemm_schedule,
-                device=f"cuda:{local_rank}",
+                device=_dev_str,
             )
         # Any module specified in fp8 gemms modules list and not specified in fp4 gemms module list,
         # will be quantized to fp8, this is specially beneficial for MoE models like Wan2.2,
@@ -901,9 +907,11 @@ class xFuserModel(abc.ABC):
                 continue
             log(f"Quantizing linear layers in {module_name} to FP8...")
             module = rgetattr(self.pipe, module_name)
-            quantize_linear_layers_to_fp8(module, device=f"cuda:{local_rank}")
+            quantize_linear_layers_to_fp8(module, device=_dev_str)
 
     def _setup_nvfp4_gemms(self, local_rank):
+        from xfuser.envs import get_device_name as _get_dev_name
+        _dev_str = f"{_get_dev_name()}:{local_rank}"
         for module_name in self.settings.fp4_gemm_module_list:
             log(f"Quantizing linear layers in {module_name} to NVFP4 (torchao)...")
             module = rgetattr(self.pipe, module_name)
@@ -911,14 +919,14 @@ class xFuserModel(abc.ABC):
                 module,
                 fp8_layers=self.settings.fp8_precision_overrides,
                 fp8_suffix_layers=self.settings.fp8_precision_override_suffixes,
-                device=f"cuda:{local_rank}",
+                device=_dev_str,
             )
         for module_name in self.settings.fp8_gemm_module_list:
             if module_name in self.settings.fp4_gemm_module_list:
                 continue
             log(f"Quantizing linear layers in {module_name} to FP8...")
             module = rgetattr(self.pipe, module_name)
-            quantize_linear_layers_to_fp8(module, device=f"cuda:{local_rank}")
+            quantize_linear_layers_to_fp8(module, device=_dev_str)
 
     def _calculate_hybrid_attention_step_multiplier(self, input_args: dict) -> int:
         return 1
