@@ -6,7 +6,7 @@ import functools
 import numpy as np
 from PIL.Image import Image
 from typing import Callable, Optional
-from xfuser.envs import _is_cuda, _is_hip, PACKAGES_CHECKER
+from xfuser.envs import _is_cuda, _is_hip, _is_npu, PACKAGES_CHECKER
 
 logger = logging.getLogger(__name__)
 
@@ -87,12 +87,15 @@ def resize_and_crop_image(image: Image, target_height: int, target_width: int, m
         return image
 
 def _get_fp8_kernel_preference():
-    """Select FP8 kernel preference based on GPU architecture.
+    """Select FP8 kernel preference based on device architecture.
 
     AUTO selects CUTLASS sm90a kernels which crash on Blackwell (sm100a)
     under torch.compile, so we force TORCH (_scaled_mm) on Blackwell+.
+    On NPU, CUDA-specific APIs are unavailable so we return the default AUTO.
     """
     from torchao.quantization.quantize_.common import KernelPreference
+    if _is_npu():
+        return KernelPreference.AUTO
     if torch.cuda.is_available() and _is_cuda() and torch.cuda.get_device_capability()[0] >= 10:
         return KernelPreference.TORCH
     return KernelPreference.AUTO
