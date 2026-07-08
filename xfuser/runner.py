@@ -11,10 +11,10 @@ def setup_logging():
 
 # Allow single-GPU runs to work without torchrun, debugging
 if not os.environ.get("RANK"):
-    os.environ["RANK"] = "0"
-    os.environ["WORLD_SIZE"] = "1"
-    os.environ["MASTER_ADDR"] = "localhost"
-    os.environ["MASTER_PORT"] = "12355"
+    os.environ.setdefault("RANK", "0")
+    os.environ.setdefault("WORLD_SIZE", "1")
+    os.environ.setdefault("MASTER_ADDR", "localhost")
+    os.environ.setdefault("MASTER_PORT", "12355")
 
 
 from xfuser.envs import _is_npu, _is_cuda
