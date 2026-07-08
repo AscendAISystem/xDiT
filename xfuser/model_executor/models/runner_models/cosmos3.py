@@ -19,6 +19,7 @@ from xfuser.model_executor.models.runner_models.base_model import (
     DiffusionOutput,
     _parse_attention_backend,
 )
+from xfuser.envs import get_device_name
 from xfuser.core.distributed.parallel_state import get_vae_parallel_group
 from xfuser.core.distributed.attention_backend import AttentionBackendType
 from xfuser.core.utils.runner_utils import log, resize_and_crop_image
@@ -185,7 +186,7 @@ class xFuserCosmos3SuperModel(xFuserModel):
             guidance_scale=input_args["guidance_scale"],
             fps=float(self.settings.fps),
             enable_sound=False,
-            generator=torch.Generator(device="cuda").manual_seed(input_args["seed"]),
+            generator=torch.Generator(device=get_device_name()).manual_seed(input_args["seed"]),
             output_type="np",
             add_resolution_template=False,
             add_duration_template=False,

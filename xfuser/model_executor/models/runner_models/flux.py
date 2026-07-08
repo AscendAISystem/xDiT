@@ -12,7 +12,7 @@ from xfuser.model_executor.models.runner_models.base_model import (
     DiffusionOutput,
     ModelSettings,
 )
-from xfuser.envs import PACKAGES_CHECKER
+from xfuser.envs import PACKAGES_CHECKER, get_device_name
 from xfuser.core.utils.runner_utils import (
     log,
     resize_and_crop_image,
@@ -126,7 +126,7 @@ class xFuserFluxModel(xFuserModel):
             num_inference_steps=input_args["num_inference_steps"],
             guidance_scale=input_args["guidance_scale"],
             max_sequence_length=input_args["max_sequence_length"],
-            generator=torch.Generator(device="cuda").manual_seed(input_args["seed"]),
+            generator=torch.Generator(device=get_device_name()).manual_seed(input_args["seed"]),
         )
         images = output.images if output else [] # For legacy pipelines
         return DiffusionOutput(images=images, pipe_args=input_args)
@@ -203,7 +203,7 @@ class xFuserFluxKontextModel(xFuserModel):
             num_inference_steps=input_args["num_inference_steps"],
             guidance_scale=input_args["guidance_scale"],
             max_sequence_length=input_args["max_sequence_length"],
-            generator=torch.Generator(device="cuda").manual_seed(input_args["seed"]),
+            generator=torch.Generator(device=get_device_name()).manual_seed(input_args["seed"]),
         )
         return DiffusionOutput(images=output.images, pipe_args=input_args)
 
@@ -334,7 +334,7 @@ class xFuserFlux2Model(xFuserModel):
             num_inference_steps=input_args["num_inference_steps"],
             guidance_scale=input_args["guidance_scale"],
             max_sequence_length=input_args["max_sequence_length"],
-            generator=torch.Generator(device="cuda").manual_seed(input_args["seed"]),
+            generator=torch.Generator(device=get_device_name()).manual_seed(input_args["seed"]),
         )
         return DiffusionOutput(images=output.images, pipe_args=input_args)
 
@@ -411,7 +411,7 @@ class xFuserFlux2Klein9BModel(xFuserModel):
             image=input_args["images"],
             num_inference_steps=input_args["num_inference_steps"],
             guidance_scale=input_args["guidance_scale"],
-            generator=torch.Generator(device="cuda").manual_seed(input_args["seed"]),
+            generator=torch.Generator(device=get_device_name()).manual_seed(input_args["seed"]),
         )
         return DiffusionOutput(images=output.images, pipe_args=input_args)
 

@@ -6,6 +6,7 @@ from diffusers.pipelines.pipeline_utils import DiffusionPipeline
 
 from xfuser.model_executor.models.transformers.transformer_causal_wan import xFuserCausalWanTransformer3DWrapper
 from xfuser.model_executor.pipelines.pipeline_causal_wan import xFuserCausalWanPipeline
+from xfuser.envs import get_device_name
 from xfuser.model_executor.models.runner_models.base_model import (
     ModelSettings,
     xFuserModel,
@@ -131,7 +132,7 @@ class xFuserCausalWanModel(xFuserModel):
             num_inference_steps=input_args["num_inference_steps"],
             num_frames=input_args["num_frames"],
             guidance_scale=input_args["guidance_scale"],
-            generator=torch.Generator(device="cuda").manual_seed(input_args["seed"]),
+            generator=torch.Generator(device=get_device_name()).manual_seed(input_args["seed"]),
             num_frames_per_block=self._NUM_FRAMES_PER_BLOCK, # Processes X frames at a time
             sliding_window_num_frames=self._SLIDING_WINDOW_NUM_FRAMES, # Sliding window size
             context_noise=self._CONTEXT_NOISE, # Noise to add to the context as a regularization

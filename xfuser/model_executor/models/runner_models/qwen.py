@@ -9,6 +9,7 @@ from xfuser.model_executor.models.runner_models.base_model import (
     DiffusionOutput,
     ModelSettings,
 )
+from xfuser.envs import get_device_name
 from xfuser.model_executor.models.transformers.transformer_qwen import xFuserQwenImageTransformerWrapper
 from xfuser import xFuserArgs
 
@@ -77,7 +78,7 @@ class xFuserQwenImageEditModel(xFuserModel):
             "negative_prompt": input_args["negative_prompt"],
             "num_inference_steps": input_args["num_inference_steps"],
             "true_cfg_scale": input_args["guidance_scale"],
-            "generator": torch.Generator(device="cuda").manual_seed(input_args["seed"]),
+            "generator": torch.Generator(device=get_device_name()).manual_seed(input_args["seed"]),
         }
         if "height" in input_args: kwargs["height"] = input_args["height"]
         if "width" in input_args: kwargs["width"] = input_args["width"]
@@ -153,7 +154,7 @@ class xFuserQwenImageModel(xFuserModel):
             "negative_prompt": input_args["negative_prompt"],
             "num_inference_steps": input_args["num_inference_steps"],
             "true_cfg_scale": input_args["guidance_scale"],
-            "generator": torch.Generator(device="cuda").manual_seed(input_args["seed"]),
+            "generator": torch.Generator(device=get_device_name()).manual_seed(input_args["seed"]),
         }
 
         output = self.pipe(**kwargs)

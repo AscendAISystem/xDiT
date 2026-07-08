@@ -67,6 +67,7 @@ from xfuser.core.distributed import (
     is_pipeline_first_stage,
     get_world_group
 )
+from xfuser.envs import get_device_name
 from xfuser.model_executor.pipelines import xFuserPipelineBaseWrapper
 from .register import xFuserPipelineWrapperRegister
 
@@ -110,7 +111,7 @@ class xFuserSanaPipeline(xFuserPipelineBaseWrapper):
             width=input_config.width,
             prompt=prompt,
             num_inference_steps=steps,
-            generator=torch.Generator(device="cuda").manual_seed(42),
+            generator=torch.Generator(device=get_device_name()).manual_seed(42),
             output_type=input_config.output_type,
         )
         get_runtime_state().runtime_config.warmup_steps = warmup_steps

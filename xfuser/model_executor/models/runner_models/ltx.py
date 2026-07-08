@@ -7,7 +7,7 @@ from diffusers.pipelines.ltx2.utils import STAGE_2_DISTILLED_SIGMA_VALUES
 from diffusers.pipelines.pipeline_utils import DiffusionPipeline
 from diffusers.pipelines.ltx2.export_utils import encode_video
 from xfuser.model_executor.models.transformers.transformer_ltx2 import xFuserLTX2VideoTransformer3DWrapper
-from xfuser.envs import PACKAGES_CHECKER
+from xfuser.envs import PACKAGES_CHECKER, get_device_name
 from xfuser.model_executor.models.runner_models.base_model import (
     xFuserModel,
     register_model,
@@ -117,7 +117,7 @@ class xFuserLTX23VideoModel(xFuserModel):
             self.second_pipe.vae.enable_slicing()
 
     def _run_pipe(self, input_args: dict) -> DiffusionOutput:
-        generator = torch.Generator(device="cuda").manual_seed(input_args["seed"])
+        generator = torch.Generator(device=get_device_name()).manual_seed(input_args["seed"])
 
         # self.pipe and self.second_pipe share the same transformer object, so the
         # stage 2 distilled LoRA loaded on second_pipe is also visible to pipe.
@@ -294,7 +294,7 @@ class xFuserLTX2VideoModel(xFuserModel):
             guidance_scale=input_args["guidance_scale"],
             output_type="latent",
             return_dict=False,
-            generator=torch.Generator(device="cuda").manual_seed(input_args["seed"]),
+            generator=torch.Generator(device=get_device_name()).manual_seed(input_args["seed"]),
         )
 
         video_latent = self.upsample_pipe(latents=video_latent, output_type="latent", return_dict=False)[0]
@@ -309,7 +309,7 @@ class xFuserLTX2VideoModel(xFuserModel):
             noise_scale=STAGE_2_DISTILLED_SIGMA_VALUES[0],
             sigmas=STAGE_2_DISTILLED_SIGMA_VALUES,
             output_type="np",
-            generator=torch.Generator(device="cuda").manual_seed(input_args["seed"]),
+            generator=torch.Generator(device=get_device_name()).manual_seed(input_args["seed"]),
         )
         return DiffusionOutput(videos=output, pipe_args=input_args)
 

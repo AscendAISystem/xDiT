@@ -30,7 +30,7 @@ from xfuser.core.utils.runner_utils import (
     resize_and_crop_image,
     resize_image_to_max_area,
 )
-from xfuser.envs import PACKAGES_CHECKER
+from xfuser.envs import PACKAGES_CHECKER, get_device_name
 
 
 COMMON_FSDP_STRATEGY = {
@@ -245,7 +245,7 @@ class xFuserWan21I2VModel(xFuserModel):
             num_frames=input_args["num_frames"],
             guidance_scale=input_args["guidance_scale"],
             guidance_scale_2=input_args["guidance_scale_2"],
-            generator=torch.Generator(device="cuda").manual_seed(input_args["seed"]),
+            generator=torch.Generator(device=get_device_name()).manual_seed(input_args["seed"]),
         )
         return DiffusionOutput(videos=output.frames, pipe_args=input_args)
 
@@ -429,7 +429,7 @@ class xFuserWan22DistilledI2VModel(xFuserWan22I2VModel):
             num_frames=input_args["num_frames"],
             guidance_scale=1.0,
             guidance_scale_2=None,
-            generator=torch.Generator(device="cuda").manual_seed(input_args["seed"]),
+            generator=torch.Generator(device=get_device_name()).manual_seed(input_args["seed"]),
         )
         return DiffusionOutput(videos=output.frames, pipe_args=input_args)
 
@@ -513,7 +513,7 @@ class xFuserWan21T2VModel(xFuserModel):
             num_frames=input_args["num_frames"],
             guidance_scale=input_args["guidance_scale"],
             guidance_scale_2=input_args["guidance_scale_2"],
-            generator=torch.Generator(device="cuda").manual_seed(input_args["seed"]),
+            generator=torch.Generator(device=get_device_name()).manual_seed(input_args["seed"]),
         )
         return DiffusionOutput(videos=output.frames, pipe_args=input_args)
 
@@ -636,7 +636,7 @@ class xFuserWan22TI2VModel(xFuserWan21T2VModel):
             "num_frames": input_args["num_frames"],
             "guidance_scale": input_args["guidance_scale"],
             "guidance_scale_2": input_args["guidance_scale_2"],
-            "generator": torch.Generator(device="cuda").manual_seed(input_args["seed"]),
+            "generator": torch.Generator(device=get_device_name()).manual_seed(input_args["seed"]),
         }
         if self.config.task == "i2v":
             kwargs["image"] = input_args["image"]
@@ -772,7 +772,7 @@ class xFuserWan21VACEModel(xFuserModel):
             num_inference_steps=input_args["num_inference_steps"],
             num_frames=input_args["num_frames"],
             guidance_scale=input_args["guidance_scale"],
-            generator=torch.Generator(device="cuda").manual_seed(input_args["seed"]),
+            generator=torch.Generator(device=get_device_name()).manual_seed(input_args["seed"]),
             video=input_args["video"],
             mask=input_args["mask"],
         )
