@@ -8,7 +8,7 @@ from xfuser.core.cache_manager.cache_manager import get_cache_manager
 import xfuser.envs as envs
 
 if torch.cuda.is_available() or envs._is_npu():
-    from yunchang.ring.utils import RingComm, update_out_and_lse, update_npu_out
+    from yunchang.ring.utils import RingComm, update_out_and_lse
     from yunchang.ring.ring_npu_flash_attn import RingNpuFlashAttnFunc
     from yunchang.kernels import select_flash_attn_impl, AttnType
 else:
@@ -16,6 +16,66 @@ else:
     RingNPUFlashAttnFunc = object
     AttnType = None
     select_flash_attn_impl = None
+
+
+def update_npu_out(
+    block_out: torch.Tensor,
+    block_softmax_max: torch.Tensor,
+    block_softmax_sum: torch.Tensor,
+    out: torch.Tensor,
+    softmax_max: torch.Tensor,
+    softmax_sum: torch.Tensor,
+):
+    """Accumulate attention output from multiple ring steps using online softmax.
+
+    NPU flash attention returns softmax_max and softmax_sum (instead of LSE).
+    This function merges two blocks' attention outputs using the online softmax
+    algorithm, analogous to update_out_and_lse for the LSE-based GPU version.
+
+    Args:
+        block_out: (B, S, N, D) attention output from current block
+        block_softmax_max: (B, N, S, 8) softmax max from current block
+        block_softmax_sum: (B, N, S, 8) softmax sum from current block
+        out: accumulated output or None (first block)
+        softmax_max: accumulated softmax max or None
+        softmax_sum: accumulated softmax sum or None
+    """
+    if out is None:
+        return block_out, block_softmax_max, block_softmax_sum
+
+    # Extract actual values from [..., 0] of the (B, N, S, 8) tensors
+    old_max = softmax_max[..., 0:1]    # (B, N, S, 1)
+    old_sum = softmax_sum[..., 0:1]    # (B, N, S, 1)
+    new_max = block_softmax_max[..., 0:1]  # (B, N, S, 1)
+    new_s = block_softmax_sum[..., 0:1]    # (B, N, S, 1)
+
+    # Online softmax merge
+    m_combined = torch.maximum(old_max, new_max)
+
+    old_scale = torch.exp(old_max - m_combined)       # (B, N, S, 1)
+    block_scale = torch.exp(new_max - m_combined)     # (B, N, S, 1)
+
+    old_sum_rescaled = old_sum * old_scale            # (B, N, S, 1)
+    new_sum_rescaled = new_s * block_scale            # (B, N, S, 1)
+    total_sum = old_sum_rescaled + new_sum_rescaled   # (B, N, S, 1)
+
+    # Rescale outputs: permute (B, S, N, D) -> (B, N, S, D) for alignment
+    out_perm = out.permute(0, 2, 1, 3)                # (B, N, S, D)
+    block_perm = block_out.permute(0, 2, 1, 3)        # (B, N, S, D)
+
+    combined_out = (
+        out_perm * old_sum_rescaled.unsqueeze(-1) +
+        block_perm * new_sum_rescaled.unsqueeze(-1)
+    ) / total_sum.unsqueeze(-1)
+    combined_out = combined_out.permute(0, 2, 1, 3)   # (B, S, N, D)
+
+    # Update softmax stats (preserve the (B, N, S, 8) shape for backward compat)
+    new_softmax_max = softmax_max.clone()
+    new_softmax_max[..., 0:1] = m_combined
+    new_softmax_sum = softmax_sum.clone()
+    new_softmax_sum[..., 0:1] = total_sum
+
+    return combined_out, new_softmax_max, new_softmax_sum
 
 try:
     import flash_attn
