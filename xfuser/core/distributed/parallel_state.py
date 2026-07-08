@@ -421,10 +421,21 @@ def initialize_model_parallel(
             f"sequence_parallel_degree is not equal to ring_degree * ulysses_degree, {sequence_parallel_degree} != {ring_degree} * {ulysses_degree}"
         )
 
-    # FIXME: Since the async p2p communication operation of NPU is not same as cuda in torch,
-    # the pipefusion is not ready for npu yet
-    if envs._is_npu():
-        assert pipeline_parallel_degree == 1, "Current pipefusion is not ready for NPU"
+    # PipeFusion (pipeline parallelism) limitation on NPU:
+    # The async P2P communication operations (send/recv) used by PipeFusion rely on
+    # `torch.distributed.batch_isend_irecv()` which behaves differently on NPU (HCCL backend)
+    # compared to CUDA (NCCL backend). Specifically, NPU's HCCL does not support overlapping
+    # computation with communication in the same way as NCCL, causing correctness issues
+    # in the PipeFusion pipeline schedule. Therefore, PipeFusion is currently disabled on NPU.
+    # Users should set --pipefusion_degree 1 (or omit it) when running on NPU devices.
+    if envs._is_npu() and pipeline_parallel_degree > 1:
+        raise ValueError(
+            f"PipeFusion (pipeline_parallel_degree={pipeline_parallel_degree}) is not supported on NPU devices. "
+            f"The async P2P communication used by PipeFusion relies on NCCL backend features "
+            f"(computation-communication overlap) that are not fully compatible with HCCL on NPU. "
+            f"Please set pipeline_parallel_degree=1 when running on NPU. "
+            f"See: https://github.com/xdit-project/xDiT/issues for updates on NPU PipeFusion support."
+        )
 
     dit_parallel_size = (
         data_parallel_degree
