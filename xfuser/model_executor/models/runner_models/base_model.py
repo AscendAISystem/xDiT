@@ -18,7 +18,21 @@ from xfuser.envs import (
     get_platform,
     _is_hip,
     _is_cuda,
+    _is_npu,
 )
+
+
+def _get_device_module():
+    """Returns the appropriate device module (torch.cuda or torch.npu) based on current device.
+
+    On CUDA/HIP/MUSA systems returns torch.cuda; on NPU systems returns torch.npu.
+    This allows all CUDA-specific calls (Event, synchronize, memory_allocated,
+    empty_cache) to work seamlessly across devices.
+    """
+    if _is_npu():
+        return torch.npu
+    return torch.cuda
+
 from xfuser.core.distributed.parallel_state import get_fs_group
 from xfuser.core.utils.runner_utils import (
     log,
@@ -460,9 +474,10 @@ class xFuserModel(abc.ABC):
                 warmup_args["prompt"] = warmup_args["prompt"][: self.config.batch_size]
             self._run_warmup_calls(warmup_args)
 
-        inference_start = torch.cuda.Event(enable_timing=True)
-        inference_end = torch.cuda.Event(enable_timing=True)
-        torch.cuda.synchronize()
+        device_module = _get_device_module()
+        inference_start = device_module.Event(enable_timing=True)
+        inference_end = device_module.Event(enable_timing=True)
+        device_module.synchronize()
 
         inference_start.record()
         for iteration in range(self.config.num_iterations):
@@ -477,7 +492,7 @@ class xFuserModel(abc.ABC):
                 log(f"Iteration {iteration + 1} completed in {timing:.2f}s")
 
         inference_end.record()
-        torch.cuda.synchronize()
+        device_module.synchronize()
 
         output = self._gather_dp_outputs(output)
 
@@ -613,15 +628,16 @@ class xFuserModel(abc.ABC):
     def _run_timed_pipe(self, input_args: dict) -> Tuple[DiffusionOutput, float]:
         """ Run a a full pipeline with timing information """
 
-        start = torch.cuda.Event(enable_timing=True)
-        end = torch.cuda.Event(enable_timing=True)
-        torch.cuda.synchronize()
+        device_module = _get_device_module()
+        start = device_module.Event(enable_timing=True)
+        end = device_module.Event(enable_timing=True)
+        device_module.synchronize()
 
         start.record()
         out = self._run_pipe(input_args)
         end.record()
 
-        torch.cuda.synchronize()
+        device_module.synchronize()
         elapsed_time = start.elapsed_time(end) / 1000  # Convert to seconds
         return out, elapsed_time
 
@@ -721,10 +737,11 @@ class xFuserModel(abc.ABC):
         local_rank = get_world_group().local_rank
         fs_local_rank = get_fs_group().local_rank
         device_group = get_fs_group().device_group
+        device_module = _get_device_module()
         for component_name, component in self.pipe.components.items():
             if component_name in self.settings.fsdp_strategy:
                 log(f"Sharding {component_name} with FSDP... "
-                    f"(VRAM before: {torch.cuda.memory_allocated(local_rank)/1e9:.2f}GB)")
+                    f"(VRAM before: {device_module.memory_allocated(local_rank)/1e9:.2f}GB)")
                 strategy = self.settings.fsdp_strategy[component_name]
                 wrap_attrs = strategy.get("wrap_attrs", [])
                 dtype = strategy.get("dtype", None)
@@ -742,9 +759,9 @@ class xFuserModel(abc.ABC):
                     sync_module_states=False,
                 )
                 setattr(self.pipe, component_name, fsdp_object)
-                torch.cuda.empty_cache()
+                device_module.empty_cache()
                 log(f"Sharded {component_name}. "
-                    f"(VRAM after: {torch.cuda.memory_allocated(local_rank)/1e9:.2f}GB)")
+                    f"(VRAM after: {device_module.memory_allocated(local_rank)/1e9:.2f}GB)")
             else:
                 log(f"Skipping FSDP wrapping for {component_name}...")
                 if hasattr(component, "to"):
