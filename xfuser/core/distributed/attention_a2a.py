@@ -569,6 +569,11 @@ def _activate_attention_a2a_config(config: AttentionA2AConfig) -> None:
 def _input_side_stream(device):
     if not (_FUSED_A2A_SIDESTREAM and (_FUSED_A2A_PACKED or use_fused_a2a_interleave())):
         return None
+    # Attention A2A is a CUDA/ROCm AITER path; the side stream below reads the vendor
+    # native .cuda_stream handle, which an NPU Stream does not have. NPU must not
+    # consume it — return no side stream (callers fall back to the default path).
+    if device.type != "cuda":
+        return None
     if device not in _INPUT_SIDE_STREAMS:
         _INPUT_SIDE_STREAMS[device] = torch.cuda.Stream(device=device)
         logger.debug(
