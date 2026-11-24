@@ -484,8 +484,20 @@ class xFuserArgs:
                 self.cache_method = "teacache"
         if self.pipefusion_parallel_degree > 1 and self.cache_method is not None and self.cache_method != "pipefusion":
             raise ValueError(f"PipeFusion step caching requires --cache_method pipefusion; got {self.cache_method!r}.")
-        if self.cache_method == "pipefusion" and self.pipefusion_parallel_degree <= 1:
-            raise ValueError("--cache_method pipefusion requires --pipefusion_parallel_degree greater than 1.")
+        if self.cache_method == "pipefusion":
+            # C16 value-domain: PipeFusion is pinned to pipeline_parallel_degree==1
+            # on NPU (parallel_state NPU hard constraint), so its step cache cannot
+            # run there. The NPU cache support set is teacache/fbcache/dbcache.
+            from xfuser.envs import _is_npu
+
+            if _is_npu():
+                raise ValueError(
+                    "--cache_method pipefusion is not available on NPU (PipeFusion requires "
+                    "pipeline_parallel_degree > 1, which NPU pins to 1); use teacache, "
+                    "fbcache, or dbcache."
+                )
+            if self.pipefusion_parallel_degree <= 1:
+                raise ValueError("--cache_method pipefusion requires --pipefusion_parallel_degree greater than 1.")
 
     def _validate_compile_flags(self) -> None:
         # C08 value-domain: onediff compiles with nexfort (O3), which has no NPU
