@@ -73,6 +73,16 @@ def _aiter_int8_gemm(
     weight_preshuffled: torch.Tensor,
     weight_scale: torch.Tensor,
 ) -> torch.Tensor:
+    if input_2d.device.type == "npu":
+        # AITER true-INT8 GEMM (gemm_a8w8_bpreshuffle) is ROCm/CUDA-only; the
+        # npu_quant_matmul (w8a8) hookup for this layout awaits the R06/C04 decision.
+        # Conservative NPU default: refuse explicitly (loader should fall back to
+        # unquantized via the W12 probe). GPU/ROCm path below is untouched.
+        raise NotImplementedError(
+            "AITER INT8 GEMM is not enabled on NPU: gemm_a8w8_bpreshuffle is "
+            "ROCm-only and the npu_quant_matmul hookup awaits the R06/C04 decision. "
+            "Use --gemm_quantization none (unquantized loader) on NPU."
+        )
     import aiter
 
     if input_2d.dim() != 2 or weight_preshuffled.dim() != 2:

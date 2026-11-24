@@ -707,7 +707,29 @@ class xFuserArgs:
         else:
             self._warn_deprecated_gemm_options(legacy_patterns)
 
+        self._npu_quantization_value_domain(spec)
         self.gemm_quantization = spec
+
+    @staticmethod
+    def _npu_quantization_value_domain(spec) -> None:
+        """C04 value-domain narrowing for ``--gemm_quantization`` on NPU.
+
+        Conservative default while the R06/C04 decision is pending: a6w4 is
+        refused on NPU (A6W4 requires the AITER mixed-MXFP ASM backend on ROCm
+        gfx950; there is no validated NPU counterpart). fp8/int8/mxfp4/mxfp6
+        remain parseable but their backend availability is decided by the W12
+        probe layer, which on NPU reports solution 'none' (loader falls back to
+        unquantized weights) until the decision enables npu_quant_matmul /
+        npu_transpose_quant_batchmatmul. CUDA/ROCm/CPU value domains unchanged.
+        """
+        from xfuser.envs import _is_npu
+
+        if _is_npu() and "a6w4" in spec.formats:
+            raise ValueError(
+                "--gemm_quantization a6w4 is not enabled on NPU (C04): A6W4 requires "
+                "the AITER mixed-MXFP ASM backend on ROCm gfx950; the NPU quantized-GEMM "
+                "format set awaits the R06/C04 decision."
+            )
 
     @staticmethod
     def add_cli_args(parser: FlexibleArgumentParser):

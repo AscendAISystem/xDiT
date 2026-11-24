@@ -17,6 +17,16 @@ from xfuser.model_executor.layers.quantized_attention_output import prequantized
 def _mxfp4_gemm(
     a: torch.Tensor, w_quant: torch.Tensor, w_scale: torch.Tensor, bias: Optional[torch.Tensor] = None
 ) -> torch.Tensor:
+    if a.device.type == "npu":
+        # AITER MXFP4 (a4w4) is ROCm/CUDA-only; the npu_transpose_quant_batchmatmul
+        # hookup for MXFP4 packed layout awaits the R06/C04 decision. Conservative
+        # NPU default: refuse explicitly (loader should fall back to unquantized via
+        # the W12 probe). GPU/ROCm path below is untouched.
+        raise NotImplementedError(
+            "MXFP4 GEMM is not enabled on NPU: AITER MXFP4 is ROCm-only and the "
+            "npu_transpose_quant_batchmatmul hookup awaits the R06/C04 decision. "
+            "Use --gemm_quantization none (unquantized loader) on NPU."
+        )
     quant_func = aiter.get_hip_quant(aiter.QuantType.per_1x32)
     a_quant, a_scale = quant_func(a, shuffle=True)
     output = aiter.gemm_a4w4(a_quant, w_quant, a_scale, w_scale, bpreshuffle=True, bias=bias)

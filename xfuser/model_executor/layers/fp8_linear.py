@@ -89,12 +89,47 @@ def quantize_weight_to_fp8_blockscale_plain(
     return w_q, w_scale
 
 
+def _fp8_blockscale_gemm_npu(
+    x: torch.Tensor,
+    w_fp8: torch.Tensor,
+    w_scale: torch.Tensor,
+) -> torch.Tensor:
+    """NPU branch: reference dequantized matmul for the block-128 FP8 GEMM.
+
+    AITER's ``gemm_a8w8_blockscale`` is ROCm/CUDA-only. On NPU the block-scale
+    a8w8 GEMM is mathematically the block-dequantised matmul, so compute that in
+    fp32 and cast the result back to bf16. This is a correctness-preserving
+    reference path (identical results to the GPU kernel modulo dtype rounding),
+    kept as the conservative NPU default until the R06/C04 decision enables the
+    real ``torch_npu.npu_quant_matmul`` (w8a8) hookup. Never reached on GPU/CPU.
+    """
+    n_, k_ = w_fp8.shape
+    n_blocks = (n_ + _FP8_BLOCK - 1) // _FP8_BLOCK
+    k_blocks = (k_ + _FP8_BLOCK - 1) // _FP8_BLOCK
+    w = w_fp8.to(torch.float32)
+    pad_n = n_blocks * _FP8_BLOCK - n_
+    pad_k = k_blocks * _FP8_BLOCK - k_
+    if pad_n or pad_k:
+        w = torch.nn.functional.pad(w, (0, pad_k, 0, pad_n))
+    w_blocks = w.reshape(n_blocks, _FP8_BLOCK, k_blocks, _FP8_BLOCK)
+    scale = w_scale.to(torch.float32)[:n_blocks, :k_blocks]
+    w_deq = (w_blocks * scale[:, None, :, None]).reshape(
+        n_blocks * _FP8_BLOCK, k_blocks * _FP8_BLOCK
+    )[:n_, :k_]
+    out = torch.matmul(x.to(torch.float32), w_deq.transpose(0, 1))
+    return out.to(torch.bfloat16)
+
+
 @torch.library.custom_op("xfuser::fp8_blockscale_gemm", mutates_args=())
 def _fp8_blockscale_gemm(
     x: torch.Tensor,
     w_fp8: torch.Tensor,
     w_scale: torch.Tensor,
 ) -> torch.Tensor:
+    if x.device.type == "npu":
+        # NPU: AITER's ROCm/CUDA kernel is unavailable; use the reference
+        # dequantized matmul (see _fp8_blockscale_gemm_npu). GPU path untouched.
+        return _fp8_blockscale_gemm_npu(x, w_fp8, w_scale)
     K = x.shape[1]
     x_padded, needs_pad = _pad_cols_to_multiple(x, _FP8_BLOCK)
     x_q, x_scale = _hip_quant_per_1x128()(x_padded, quant_dtype=_fp8_dtype())
@@ -124,6 +159,16 @@ def _fp8_blockscale_gemm_preshuffle(
 ) -> torch.Tensor:
     # Weight already in (N/16, K*16) fragment order from load. x_scale must be
     # transposed-contiguous — the preshuffle kernel reads it as is_x_scale_tranposed=True (sic).
+    if x.device.type == "npu":
+        # Preshuffle layout is AITER-specific (shuffle_weight fragment order); the
+        # NPU reference branch cannot dequant it without aiter. Conservative default:
+        # refuse explicitly on NPU (R06/C04 pending). Unreachable in practice because
+        # preshuffle requires AITER's shuffle_weight at load time.
+        raise NotImplementedError(
+            "FP8 blockscale preshuffle GEMM is not enabled on NPU: the preshuffle "
+            "layout is AITER/ROCm-only and the npu_quant_matmul hookup awaits the "
+            "R06/C04 decision. Use the plain (non-preshuffle) path or --gemm_quantization none."
+        )
     K = x.shape[1]
     if K < k_padded:
         x = torch.nn.functional.pad(x, (0, k_padded - K))
