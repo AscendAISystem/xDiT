@@ -467,6 +467,7 @@ class xFuserArgs:
             )
         self._resolve_gemm_quantization()
         self._validate_attention_a2a_output()
+        self._npu_sparse_attention_value_domain()
         if self.cache_method is None:
             if self.use_fbcache:
                 warnings.warn(
@@ -729,6 +730,33 @@ class xFuserArgs:
                 "--gemm_quantization a6w4 is not enabled on NPU (C04): A6W4 requires "
                 "the AITER mixed-MXFP ASM backend on ROCm gfx950; the NPU quantized-GEMM "
                 "format set awaits the R06/C04 decision."
+            )
+
+    def _npu_sparse_attention_value_domain(self) -> None:
+        """C14 value-domain narrowing for sparse-attention options on NPU.
+
+        Conservative default while the R04 decision is pending: the Sparge / VSA /
+        SSTA sparse kernels are Triton/AITER ROCm-CUDA-only and their semantics
+        (npu_sparse_flash_attention lightning indexer vs VSA scheduling) have not
+        been aligned on NPU, so the explicitly-requested sparse options are refused
+        on NPU. Default-True tuning options (spargeattn_reorder_sequence /
+        use_spargeattn_static_block_mask) are not requests to enable sparsity and
+        stay accepted (inert without a sparse backend). CUDA/ROCm/CPU unchanged.
+        """
+        from xfuser.envs import _is_npu
+
+        if not _is_npu():
+            return
+        if (
+            self.use_ssta_sparse_text_to_image
+            or self.use_sparseattn_head_balance
+            or self.use_spargeattn_head_balance
+        ):
+            raise ValueError(
+                "Sparse-attention options (--use_ssta_sparse_text_to_image, "
+                "--use_sparseattn_head_balance) are not enabled on NPU (C14): the "
+                "Sparge/VSA/SSTA kernels are ROCm/CUDA-only and the sparse-semantics "
+                "alignment awaits the R04 decision."
             )
 
     @staticmethod
