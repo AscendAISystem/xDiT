@@ -394,16 +394,28 @@ class PackagesEnvChecker:
         return self.packages_info
 
     def _on_mi3xx(self):
+        if _is_npu():
+            # NPU has no gcnArchName (transfer_to_npu aliases
+            # torch.cuda.get_device_properties(device).gcnArchName to None), and
+            # no ROCm generation. The ROCm arch probes below would raise
+            # TypeError (None is not iterable), so short-circuit on NPU.
+            return False
         device = torch.cuda.current_device()
         gcn_arch_name = torch.cuda.get_device_properties(device).gcnArchName
         return any(arch in gcn_arch_name for arch in ["gfx950", "gfx942"])
 
     def _on_rdna4(self):
+        if _is_npu():
+            # NPU has no gcnArchName / no ROCm generation: never report RDNA4.
+            return False
         device = torch.cuda.current_device()
         gcn_arch_name = torch.cuda.get_device_properties(device).gcnArchName
         return any(arch in gcn_arch_name for arch in ["gfx1200", "gfx1201"])
 
     def _on_gfx1250(self):
+        if _is_npu():
+            # NPU has no gcnArchName / no ROCm generation: never report gfx1250.
+            return False
         device = torch.cuda.current_device()
         gcn_arch_name = torch.cuda.get_device_properties(device).gcnArchName
         return "gfx1250" in gcn_arch_name
