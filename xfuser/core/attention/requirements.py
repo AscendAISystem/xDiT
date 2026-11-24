@@ -89,6 +89,29 @@ def device_arch() -> str:
     return _arch_of(torch.cuda.current_device())
 
 
+def device_arch() -> str:
+    """gcnArchName of the device this process is using, or "" when there is none.
+
+    The current device rather than device 0: a rank calls set_device during
+    distributed init, and unless the launcher also pinned the visible devices
+    per rank, device 0 is then a different GPU than the one this process runs
+    on -- the wrong architecture to gate a backend on, on a mixed box.
+
+    The cache is keyed on the index because the probe is about an index, not
+    because ranks share one: each rank is its own process with its own cache.
+    """
+    from xfuser.envs import _is_npu
+
+    if _is_npu():
+        # NPU has no gcnArchName (transfer_to_npu aliases get_device_properties to
+        # _NPUDeviceProperties, whose gcnArchName is None): report "no arch" so
+        # arch-gated backends fall back instead of reading a None field.
+        return ""
+    if not torch.cuda.is_available():
+        return ""
+    return _arch_of(torch.cuda.current_device())
+
+
 @functools.lru_cache(maxsize=None)
 def _arch_of(index: int) -> str:
     try:
@@ -336,6 +359,11 @@ class CUDA_CAPABILITY(Requirement):
         if not torch.cuda.is_available():
             return f"requires compute capability >= {self.minimum}, no GPU detected"
         found = torch.cuda.get_device_capability(torch.cuda.current_device())
+        if found is None:
+            # NPU: transfer_to_npu aliases get_device_capability to torch.npu's,
+            # which returns None (no compute-capability concept). Report the gate
+            # unmet so capability-gated CUDA backends fall back on NPU.
+            return f"requires compute capability >= {self.minimum}, unavailable on this device"
         if found < self.minimum:
             return f"requires compute capability >= {self.minimum}, found {found}"
         return None
