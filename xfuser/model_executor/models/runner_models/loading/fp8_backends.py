@@ -219,6 +219,18 @@ def _probe_torchao_fp8_accelerator(
 ) -> tuple[bool, str | None]:
     """Validate the accelerator required by TorchAO's FP8 kernels."""
 
+    from xfuser.envs import _is_npu
+
+    if _is_npu():
+        # R12 conservative default: TorchAO FP8 kernels are CUDA/HIP-only; the NPU
+        # quantized-GEMM hookup (npu_quant_matmul) awaits the R06/C04 decision, so
+        # report unavailable with an explicit NPU reason (loader falls back to
+        # unquantized). CUDA/ROCm probing below is untouched.
+        return (
+            False,
+            "TorchAO FP8 requires CUDA or HIP/ROCm; quantized GEMM on NPU awaits "
+            "the R06/C04/R12 decision (loader falls back to unquantized weights)",
+        )
     if cuda_probe is None or hip_probe is None:
         from xfuser.envs import _is_cuda, _is_hip
 
@@ -262,6 +274,30 @@ def probe_fp8_backend_capabilities(
 ) -> Fp8BackendCapabilities:
     """Keep hardware/package probing outside adapters and injectable in tests."""
 
+    from xfuser.envs import _is_npu
+
+    if _is_npu():
+        # R12 NPU probe branch (conservative default): no FP8 quantized-GEMM backend
+        # is enabled on NPU yet (R06/C04 pending). Report every capability False with
+        # an explicit NPU reason so the loader falls back to unquantized weights
+        # instead of selecting a CUDA/HIP backend. CUDA/ROCm probing below untouched.
+        npu_reason = (
+            "FP8 quantized GEMM is not enabled on NPU (R06/C04/R12 pending "
+            "decision); loader falls back to unquantized weights"
+        )
+        return Fp8BackendCapabilities(
+            aiter_block_scale=False,
+            aiter_transformers_streaming=False,
+            torchao_fp8=False,
+            torchao_diffusers_streaming=False,
+            torchao_text_encoder_streaming=False,
+            torchao_fsdp_patches=False,
+            aiter_transformers_reason=npu_reason,
+            torchao_fp8_reason=npu_reason,
+            torchao_diffusers_reason=npu_reason,
+            torchao_text_encoder_reason=npu_reason,
+            torchao_fsdp_reason=npu_reason,
+        )
     if aiter_probe is None:
         from xfuser.core.utils.runner_utils import _use_aiter_fp8_rdna4
 

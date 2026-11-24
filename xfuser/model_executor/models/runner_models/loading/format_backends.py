@@ -66,6 +66,42 @@ class FormatBackendCapabilities:
     aiter_int8_fsdp_reason: str | None = None
 
 
+_NPU_QUANT_NOT_ENABLED = (
+    "quantized GEMM is not enabled on NPU (R06/C04/R12 pending decision); "
+    "loader falls back to unquantized weights"
+)
+
+
+@dataclass(frozen=True)
+class NpuQuantProbeResult:
+    """The loader's quant-solution answer on NPU (R12 probe branch).
+
+    ``solution == 'none'`` means the loader explicitly falls back to unquantized
+    (original-precision) weights -- the conservative default while R06/C04 are
+    pending. ``solution == 'npu'`` is reserved for the future npu_quant_matmul /
+    npu_transpose_quant_batchmatmul hookup after the decision. ``None`` on
+    non-NPU platforms (the probe does not apply there).
+    """
+
+    solution: str | None
+    reason: str | None = None
+
+
+def npu_quant_probe() -> NpuQuantProbeResult:
+    """Runtime quant-solution probe: on NPU, explicitly report 'none' (降级不量化).
+
+    GPU/ROCm/CPU return ``solution=None`` (not applicable) -- this helper exists
+    to give the NPU loader a single auditable answer to "which quantization
+    solution does this run use", defaulting to no quantization until R06/C04
+    are decided by the user.
+    """
+    from xfuser.envs import _is_npu
+
+    if _is_npu():
+        return NpuQuantProbeResult(solution="none", reason=_NPU_QUANT_NOT_ENABLED)
+    return NpuQuantProbeResult(solution=None, reason=None)
+
+
 def _probe_torchao_config(kind: str) -> tuple[bool, str | None]:
     try:
         installed = Version(version("torchao"))
@@ -383,6 +419,42 @@ def probe_format_backend_capabilities(
 ) -> FormatBackendCapabilities:
     """Probe packages/hardware with injectable seams for routing tests."""
 
+    from xfuser.envs import _is_npu
+
+    if _is_npu():
+        # R12 NPU probe branch (conservative default): no FP4/FP6/INT8 quantized-GEMM
+        # backend is enabled on NPU yet (R06/C04 pending). Report every capability
+        # False with an explicit NPU reason so the loader falls back to unquantized
+        # weights instead of selecting a CUDA/HIP backend. CUDA/ROCm probing below
+        # untouched.
+        return FormatBackendCapabilities(
+            torchao_nvfp4=False,
+            aiter_mxfp4=False,
+            aiter_mxfp6=False,
+            aiter_a6w4=False,
+            aiter_int8=False,
+            torchao_int8=False,
+            torchao_nvfp4_streaming=False,
+            torchao_int8_streaming=False,
+            torchao_nvfp4_fsdp=False,
+            torchao_int8_fsdp=False,
+            aiter_mxfp4_fsdp=False,
+            aiter_mxfp6_fsdp=False,
+            aiter_int8_fsdp=False,
+            torchao_nvfp4_reason=_NPU_QUANT_NOT_ENABLED,
+            aiter_mxfp4_reason=_NPU_QUANT_NOT_ENABLED,
+            aiter_mxfp6_reason=_NPU_QUANT_NOT_ENABLED,
+            aiter_a6w4_reason=_NPU_QUANT_NOT_ENABLED,
+            aiter_int8_reason=_NPU_QUANT_NOT_ENABLED,
+            torchao_int8_reason=_NPU_QUANT_NOT_ENABLED,
+            torchao_nvfp4_streaming_reason=_NPU_QUANT_NOT_ENABLED,
+            torchao_int8_streaming_reason=_NPU_QUANT_NOT_ENABLED,
+            torchao_nvfp4_fsdp_reason=_NPU_QUANT_NOT_ENABLED,
+            torchao_int8_fsdp_reason=_NPU_QUANT_NOT_ENABLED,
+            aiter_mxfp4_fsdp_reason=_NPU_QUANT_NOT_ENABLED,
+            aiter_mxfp6_fsdp_reason=_NPU_QUANT_NOT_ENABLED,
+            aiter_int8_fsdp_reason=_NPU_QUANT_NOT_ENABLED,
+        )
     if cuda_probe is None or hip_probe is None:
         from xfuser.envs import _is_cuda, _is_hip
 
