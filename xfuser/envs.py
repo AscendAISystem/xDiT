@@ -1,5 +1,20 @@
 import os
 import torch
+
+# NPU auto-migration: when torch_npu is installed, globally map torch.cuda.* ->
+# torch.npu.* (synchronize / empty_cache / Stream / Event / memory_* /
+# current_device / device_count / pin_memory / device-generating torch functions ...),
+# so the whole library's mechanical torch.cuda.* call sites run on NPU untouched.
+# This is a guarded conditional import: on CUDA/CPU hosts without torch_npu it is a
+# no-op, and the GPU code path runs byte-for-byte unchanged (CUDA-protection rule).
+# It must be imported before any other module touches torch device APIs, hence the
+# position at the very top of envs (the first device-probing module the library
+# imports).
+try:
+    from torch_npu.contrib import transfer_to_npu  # noqa: F401
+except ImportError:
+    pass
+
 import diffusers
 from collections.abc import MutableMapping
 from typing import TYPE_CHECKING, Any, Callable, Dict, Optional
@@ -70,11 +85,20 @@ environment_variables: Dict[str, Callable[[], Any]] = {
 
 def _is_hip():
     # A ROCm or CUDA build of torch can run with no visible GPU.
-    return torch.version.hip is not None and torch.cuda.is_available()
+    # NPU takes priority: transfer_to_npu aliases torch.cuda.is_available() to
+    # torch.npu.is_available() (True on NPU), so gate the ROCm path on not NPU.
+    # On hosts without torch_npu the guard is a no-op (not _is_npu() is True) and
+    # the original CUDA/ROCm semantics are unchanged.
+    return not _is_npu() and torch.version.hip is not None and torch.cuda.is_available()
 
 
 def _is_cuda():
-    return torch.version.cuda is not None and torch.cuda.is_available()
+    # NPU takes priority: under transfer_to_npu torch.cuda.is_available() aliases
+    # torch.npu.is_available() (True on NPU), so gate the CUDA path on not NPU so
+    # device probing on an NPU host reports npu, never cuda. On hosts without
+    # torch_npu the guard is a no-op (not _is_npu() is True) and the CUDA semantics
+    # are kept exactly as before.
+    return not _is_npu() and torch.version.cuda is not None and torch.cuda.is_available()
 
 
 def _is_musa():
@@ -267,6 +291,11 @@ class PackagesEnvChecker:
         """
         Checks whether ROCm AITER library is installed
         """
+        if _is_npu():
+            # AITER is a ROCm/CUDA library. On NPU the ROCm arch probes below would
+            # hit torch.cuda.get_device_properties(...).gcnArchName == None (the
+            # transfer_to_npu alias), so never enter them on NPU.
+            return False
         if not torch.cuda.is_available():
             return False
         if not self._on_mi3xx() and not self._on_rdna4() and not self._on_gfx1250():
