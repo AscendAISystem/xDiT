@@ -24,7 +24,21 @@ class FastAttnState:
     layer_name: str
 
     def __init__(self, pipe: DiffusionPipeline, config: FastAttnConfig):
+        # C11 NPU value-domain: DiTFastAttn's inner kernels are flash_attn
+        # (CUDA/ROCm-only); on NPU the compression path is disabled and attention
+        # falls back to the standard path (compression benefit lost, result
+        # exact).  ``--use_fast_attn`` stays parseable; this is the conservative
+        # default while the R14 FIA decision is pending.  CUDA/ROCm unchanged.
+        from xfuser.envs import _is_npu
+
         self.enable = config.use_fast_attn
+        if self.enable and _is_npu():
+            logger.warning(
+                "DiTFastAttn (--use_fast_attn) is disabled on NPU (C11): the inner "
+                "flash_attn kernels are CUDA-only; attention uses the standard path "
+                "(compression benefit lost, result exact)."
+            )
+            self.enable = False
         if self.enable:
             self.n_step = config.n_step
             self.n_calib = config.n_calib

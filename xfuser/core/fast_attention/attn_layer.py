@@ -17,6 +17,41 @@ from enum import Flag, auto
 from .fast_attn_state import get_fast_attn_window_size
 
 
+class _FastAttnPath:
+    """Which attention path DiTFastAttn resolves to on this platform.
+
+    ``path`` values:
+      * ``"compression"`` — flash_attn present, DiTFastAttn compression runs
+        (CUDA/ROCm only; unchanged original behaviour).
+      * ``"npu"`` — NPU host: inner flash_attn is CUDA-only, so the windowed /
+        full attention runs through ``F.scaled_dot_product_attention`` (FIA /
+        standard-attention path).  Compression benefit is lost; the standard
+        result is exact (R14/C11 conservative default pending the fork decision).
+      * ``"standard"`` — no flash_attn and not NPU: standard-attention fallback.
+    """
+
+    def __init__(self, path: str):
+        self.path = path
+
+
+def resolve_fast_attn_path() -> _FastAttnPath:
+    """Return the fast-attention execution path for the current device.
+
+    On NPU, DiTFastAttn's inner ``flash_attn`` is unavailable (CUDA-only), so
+    the conservative default is the standard attention path (``"npu"``): the
+    windowed/compression kernels are replaced by ``F.scaled_dot_product_attention``
+    so ``--use_fast_attn`` stays correct rather than aborting.  On a CUDA/ROCm
+    host with flash_attn installed the original compression path is returned.
+    """
+    from xfuser.envs import _is_npu
+
+    if _is_npu():
+        return _FastAttnPath("npu")
+    if flash_attn is None:
+        return _FastAttnPath("standard")
+    return _FastAttnPath("compression")
+
+
 class FastAttnMethod(Flag):
     FULL_ATTN = auto()
     RESIDUAL_WINDOW_ATTN = auto()
@@ -169,21 +204,37 @@ class xFuserFastAttention:
                     dropout_p=0.0,
                     is_causal=False,
                 ).transpose(1, 2)
-            elif method.has(FastAttnMethod.FULL_ATTN):
-                assert flash_attn is not None, f"FlashAttention is not available, please install flash_attn"
-                all_hidden_states = flash_attn.flash_attn_func(query, key, value)
-                if need_compute_residual:
-                    # Compute the full-window attention residual
+            elif method.has(FastAttnMethod.FULL_ATTN) or method.has(FastAttnMethod.RESIDUAL_WINDOW_ATTN):
+                if flash_attn is None:
+                    # R14/C11 NPU / no-flash-attn fallback: DiTFastAttn's inner
+                    # flash_attn is CUDA-only.  Run the standard attention path
+                    # (F.scaled_dot_product_attention) so `--use_fast_attn` stays
+                    # correct on NPU instead of asserting.  The window compression
+                    # benefit is lost; the output is the exact standard attention
+                    # (conservative default while the FIA decision is pending).
+                    # CUDA/ROCm flash_attn path is untouched below.
+                    hidden_states = F.scaled_dot_product_attention(
+                        query.transpose(1, 2),
+                        key.transpose(1, 2),
+                        value.transpose(1, 2),
+                        dropout_p=0.0,
+                        is_causal=False,
+                    ).transpose(1, 2)
+                elif method.has(FastAttnMethod.FULL_ATTN):
+                    assert flash_attn is not None, f"FlashAttention is not available, please install flash_attn"
+                    all_hidden_states = flash_attn.flash_attn_func(query, key, value)
+                    if need_compute_residual:
+                        # Compute the full-window attention residual
+                        w_hidden_states = flash_attn.flash_attn_func(query, key, value, window_size=self.window_size)
+                        window_residual = all_hidden_states - w_hidden_states
+                        if method.has(FastAttnMethod.CFG_SHARE):
+                            window_residual = torch.cat([window_residual, window_residual], dim=0)
+                        # Save the residual for usage in follow-up steps
+                        attn.cached_residual = window_residual
+                    hidden_states = all_hidden_states
+                else:
                     w_hidden_states = flash_attn.flash_attn_func(query, key, value, window_size=self.window_size)
-                    window_residual = all_hidden_states - w_hidden_states
-                    if method.has(FastAttnMethod.CFG_SHARE):
-                        window_residual = torch.cat([window_residual, window_residual], dim=0)
-                    # Save the residual for usage in follow-up steps
-                    attn.cached_residual = window_residual
-                hidden_states = all_hidden_states
-            elif method.has(FastAttnMethod.RESIDUAL_WINDOW_ATTN):
-                w_hidden_states = flash_attn.flash_attn_func(query, key, value, window_size=self.window_size)
-                hidden_states = w_hidden_states + attn.cached_residual[:batch_size].view_as(w_hidden_states)
+                    hidden_states = w_hidden_states + attn.cached_residual[:batch_size].view_as(w_hidden_states)
 
             hidden_states = hidden_states.reshape(batch_size, -1, attn.heads * head_dim)
             hidden_states = hidden_states.to(query.dtype)
