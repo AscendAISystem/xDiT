@@ -19,6 +19,7 @@ from xfuser.envs import (
     PACKAGES_CHECKER,
     _is_hip,
     _is_cuda,
+    _is_npu,
     bind_group_norm,
 )
 from xfuser.core.utils.outputs_equal import outputs_equal
@@ -87,6 +88,25 @@ from xfuser.model_executor.pipefusion import (
 )
 
 packages_info = PACKAGES_CHECKER.get_packages_info()
+
+
+def _profiler_device_activities() -> list:
+    """Return the device-appropriate profiler activity pair.
+
+    On NPU, ``torch.profiler.ProfilerActivity.CUDA`` does not trace NPU kernels;
+    ``torch_npu.profiler.ProfilerActivity.NPU`` is the matching activity. The
+    CUDA path is kept byte-for-byte for GPU hosts (CUDA-protection rule), and a
+    CPU-only fallback keeps profiling usable if torch_npu.profiler is absent.
+    """
+    if _is_npu():
+        try:
+            import torch_npu.profiler as _npu_profiler
+
+            return [ProfilerActivity.CPU, _npu_profiler.ProfilerActivity.NPU]
+        except Exception:
+            pass
+    return [ProfilerActivity.CPU, ProfilerActivity.CUDA]
+
 
 MODEL_REGISTRY = {}
 
@@ -1043,6 +1063,12 @@ class xFuserModel(abc.ABC):
         sharding, which is what turns one compiled transformer into a graph per block. A pre-hook
         rather than a wrapper because pre-hooks run before the compiled forward is entered.
         """
+        if _is_npu():
+            # A17/C15 pending: the NPU Graph capture chain (Inductor + this step
+            # boundary marker) has not been measured on NPU. Keep the marker off
+            # on NPU (conservative default) so no unverified CUDA-graph replay is
+            # requested; the user must decide before enabling it.
+            return
         if getattr(component, "_xfuser_marks_cudagraph_steps", False):
             return
         if not hasattr(torch.compiler, "cudagraph_mark_step_begin"):
@@ -1600,7 +1626,7 @@ class xFuserModel(abc.ABC):
         annotation = f"execute_diffusion_{batch_size}_{height}x{width}"
 
         with profile(
-            activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA],
+            activities=_profiler_device_activities(),
             schedule=schedule,
             record_shapes=True,
             with_stack=with_stack,
@@ -1733,7 +1759,7 @@ class xFuserModel(abc.ABC):
         rank = get_world_group().rank
         capture_path = f"{capture_dir}/capture_trace_rank_{rank}.json.gz"
         with profile(
-            activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA],
+            activities=_profiler_device_activities(),
             record_shapes=True,
             with_stack=True,
             on_trace_ready=lambda prof: prof.export_chrome_trace(capture_path),

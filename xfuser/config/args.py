@@ -436,6 +436,7 @@ class xFuserArgs:
         if self.mha_v4_kv_splits is not None:
             self.mha_v4_kv_splits = _normalize_mha_v4_kv_splits(self.mha_v4_kv_splits)
         self._validate_ulysses_a2a()
+        self._validate_compile_flags()
         if self.warmup_steps < 0:
             raise ValueError("--warmup_steps must be greater than or equal to 0")
         if self.pipefusion_parallel_degree > 1 and self.warmup_steps < 1:
@@ -485,6 +486,19 @@ class xFuserArgs:
             raise ValueError(f"PipeFusion step caching requires --cache_method pipefusion; got {self.cache_method!r}.")
         if self.cache_method == "pipefusion" and self.pipefusion_parallel_degree <= 1:
             raise ValueError("--cache_method pipefusion requires --pipefusion_parallel_degree greater than 1.")
+
+    def _validate_compile_flags(self) -> None:
+        # C08 value-domain: onediff compiles with nexfort (O3), which has no NPU
+        # backend. NPU must not opt in; use --use_torch_compile instead (its own
+        # NPU support is pending the A27/C07 decision, kept opt-in).
+        if self.use_onediff:
+            from xfuser.envs import _is_npu
+
+            if _is_npu():
+                raise ValueError(
+                    "--use_onediff (onediff/nexfort compile) is not supported on NPU; "
+                    "use --use_torch_compile instead."
+                )
 
     def _validate_ulysses_a2a(self) -> None:
         if self.ulysses_a2a not in ("default", "sdma"):
