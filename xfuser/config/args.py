@@ -489,6 +489,16 @@ class xFuserArgs:
     def _validate_ulysses_a2a(self) -> None:
         if self.ulysses_a2a not in ("default", "sdma"):
             raise ValueError(f"--ulysses_a2a must be default or sdma; got {self.ulysses_a2a!r}")
+        # C03 value-domain: SDMA copy-engine transport is ROCm-only; NPU must not
+        # opt in (it would crash in the HIP transport). NPU default stays on the
+        # process group's collective (hccl A2A).
+        from xfuser.envs import _is_npu
+
+        if self.ulysses_a2a == "sdma" and _is_npu():
+            raise ValueError(
+                "--ulysses_a2a sdma (SDMA copy engines) is ROCm-only and not supported on NPU; "
+                "use --ulysses_a2a default (hccl A2A)."
+            )
         tuning = (
             self.ulysses_sdma_head_groups is not None
             or self.ulysses_sdma_group_streams
