@@ -468,6 +468,7 @@ class xFuserArgs:
         self._resolve_gemm_quantization()
         self._validate_attention_a2a_output()
         self._npu_sparse_attention_value_domain()
+        self._npu_vdn_window_backend_value_domain()
         if self.cache_method is None:
             if self.use_fbcache:
                 warnings.warn(
@@ -757,6 +758,27 @@ class xFuserArgs:
                 "--use_sparseattn_head_balance) are not enabled on NPU (C14): the "
                 "Sparge/VSA/SSTA kernels are ROCm/CUDA-only and the sparse-semantics "
                 "alignment awaits the R04 decision."
+            )
+
+    def _npu_vdn_window_backend_value_domain(self) -> None:
+        """C12 value-domain narrowing for ``--vdn_window_backend`` on NPU.
+
+        MiniMax-H3 VDN window attention: the ``aiter`` / ``aiter_ck`` /
+        ``aiter_fp8`` varlen kernels are AITER (CUDA/ROCm-only) and are not
+        available on NPU; the window softmax attention is carried by
+        ``F.scaled_dot_product_attention`` (sdpa) instead.  On NPU the value
+        domain narrows to ``sdpa``; the aiter choices remain defined for
+        CUDA/ROCm (GPU path untouched).
+        """
+        from xfuser.envs import _is_npu
+
+        if not _is_npu():
+            return
+        if self.vdn_window_backend is not None and self.vdn_window_backend.lower() != "sdpa":
+            raise ValueError(
+                "--vdn_window_backend must be 'sdpa' on NPU (C12): the aiter / "
+                "aiter_ck / aiter_fp8 varlen kernels are AITER (CUDA/ROCm-only); "
+                "window attention uses F.scaled_dot_product_attention on NPU."
             )
 
     @staticmethod
