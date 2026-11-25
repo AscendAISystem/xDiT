@@ -277,16 +277,20 @@ def probe_fp8_backend_capabilities(
     from xfuser.envs import _is_npu
 
     if _is_npu():
-        # R12 NPU probe branch (conservative default): no FP8 quantized-GEMM backend
-        # is enabled on NPU yet (R06/C04 pending). Report every capability False with
-        # an explicit NPU reason so the loader falls back to unquantized weights
-        # instead of selecting a CUDA/HIP backend. CUDA/ROCm probing below untouched.
+        # R06/C04/R12 decision (20261125): NPU enables the FP8 block-scale
+        # reference path. `aiter_block_scale=True` makes the loader select
+        # AiterFp8BackendAdapter (converts_before_device_move=True, so weights are
+        # quantized on the host before the device move) instead of falling back to
+        # unquantized bf16, and xFuserFP8BlockScaleLinear runs the
+        # correctness-preserving reference GEMM (_fp8_blockscale_gemm_npu) on NPU.
+        # AITER's runtime is ROCm-only, so the streaming/TorchAO capabilities stay
+        # disabled. CUDA/ROCm probing below untouched.
         npu_reason = (
-            "FP8 quantized GEMM is not enabled on NPU (R06/C04/R12 pending "
-            "decision); loader falls back to unquantized weights"
+            "AITER runtime is ROCm-only; NPU uses the block-scale reference GEMM "
+            "path (R06/C04/R12 decision 20261125)"
         )
         return Fp8BackendCapabilities(
-            aiter_block_scale=False,
+            aiter_block_scale=True,
             aiter_transformers_streaming=False,
             torchao_fp8=False,
             torchao_diffusers_streaming=False,
@@ -478,6 +482,28 @@ class AiterFp8BackendAdapter(Fp8BackendAdapter):
             quantize_linear_layers_to_fp8_blockscale,
         )
 
+        from xfuser.envs import _is_npu
+
+        if _is_npu():
+            # 910B3 cannot cast bf16/fp32 -> float8_e4m3fn on-device (the aclnn
+            # fp8 copy is unsupported in this torch_npu/CANN build), so quantize
+            # on the host; the produced fp8 weights are moved to the device by the
+            # subsequent placement step, and the reference GEMM dequantizes them
+            # on the host (see _fp8_blockscale_gemm_npu).
+            device = "cpu"
+            # The runner's suffix allowlist (measured on GPU/AITER) leaves ~39G of
+            # bf16 linears resident on NPU (adaln_proj.linear alone is 26G), which
+            # does not fit a 64G card alongside the VAE. Quantize every nn.Linear
+            # leaf on NPU so the transformer stores in fp8 (~34G) and the single
+            # card run fits. CUDA/ROCm keep the caller's suffix policy. The custom
+            # linear_attention branch projections (VDNFrameAlpha/VDNOutputGate/
+            # ...) are excluded: their forward reads `weight` directly and must
+            # keep real bf16 weights (they are tiny, 0.4G total).
+            def _npu_all_linears(_module, fqn):
+                return "linear_attention." not in fqn
+
+            filter_fn = _npu_all_linears
+
         return quantize_linear_layers_to_fp8_blockscale(
             module,
             device=device,
@@ -583,6 +609,26 @@ def select_fp8_backend(contract, *, capabilities: Fp8BackendCapabilities):
         )
     if backend_value == "torchao":
         if not capabilities.torchao_fp8:
+            from xfuser.envs import _is_npu
+
+            if _is_npu() and capabilities.aiter_block_scale:
+                # R06/C04/R12 decision (20261125): TorchAO FP8 kernels are
+                # CUDA/HIP-only, so platform routing sends an fp8 request to the
+                # TorchAO contract on NPU (the AITER runtime is not active there).
+                # The block-scale adapter is the enabled NPU path (host-side
+                # quantization + the reference GEMM), so serve that contract with
+                # it. CUDA/ROCm selection is unchanged.
+                return AiterFp8BackendAdapter(
+                    backend=contract.selected_backend.__class__.AITER,
+                    format_=contract.requested_format,
+                    native_transformer_streaming=True,
+                    native_text_encoder_streaming=(
+                        capabilities.aiter_transformers_streaming
+                    ),
+                    text_encoder_unavailable_reason=(
+                        capabilities.aiter_transformers_reason
+                    ),
+                )
             reason = (
                 f": {capabilities.torchao_fp8_reason}"
                 if capabilities.torchao_fp8_reason

@@ -37,11 +37,18 @@ _PRESHUFFLE_ENABLED = os.environ.get("XFUSER_FP8_PRESHUFFLE", "0") != "0"
 
 
 def _fp8_dtype() -> torch.dtype:
+    from xfuser.envs import _is_npu
+
+    if _is_npu():
+        # AITER is ROCm-only and unavailable on NPU, so its `aiter.dtypes.fp8`
+        # alias is not reachable there. Use torch's native e4m3fn dtype, which
+        # carries the same finfo max (448.0) as AITER's fp8 alias.
+        return torch.float8_e4m3fn
     return aiter.dtypes.fp8
 
 
 def _fp8_max() -> float:
-    return torch.finfo(aiter.dtypes.fp8).max
+    return torch.finfo(_fp8_dtype()).max
 
 
 def _quantize_weight_blocks(w_blocks: torch.Tensor, w_amax: torch.Tensor) -> torch.Tensor:
@@ -89,6 +96,18 @@ def quantize_weight_to_fp8_blockscale_plain(
     return w_q, w_scale
 
 
+_FP8_NPU_DEQUANT_CACHE: dict = {}
+_FP8_NPU_DEQUANT_CACHE_MAX = 1024
+
+
+def _tensor_version(t: torch.Tensor) -> int:
+    try:
+        return t._version
+    except RuntimeError:
+        # torch.inference_mode tensors do not track a version counter.
+        return 0
+
+
 def _fp8_blockscale_gemm_npu(
     x: torch.Tensor,
     w_fp8: torch.Tensor,
@@ -96,27 +115,47 @@ def _fp8_blockscale_gemm_npu(
 ) -> torch.Tensor:
     """NPU branch: reference dequantized matmul for the block-128 FP8 GEMM.
 
-    AITER's ``gemm_a8w8_blockscale`` is ROCm/CUDA-only. On NPU the block-scale
-    a8w8 GEMM is mathematically the block-dequantised matmul, so compute that in
-    fp32 and cast the result back to bf16. This is a correctness-preserving
-    reference path (identical results to the GPU kernel modulo dtype rounding),
+    910B3 cannot cast float8_e4m3fn on-device (the aclnn fp8 copy is unsupported
+    in this torch_npu/CANN build), so the block dequantization runs on the host
+    and the fp32 result is transferred to the NPU for the matmul. The dequantized
+    weight is cached in fp16 (same footprint as fp8, so peak device memory is
+    unchanged) so repeated per-step calls only move the layer to the device
+    instead of re-dequantizing on every forward. This is a correctness-preserving
+    reference path (identical math to the GPU kernel modulo dtype rounding),
     kept as the conservative NPU default until the R06/C04 decision enables the
     real ``torch_npu.npu_quant_matmul`` (w8a8) hookup. Never reached on GPU/CPU.
     """
     n_, k_ = w_fp8.shape
     n_blocks = (n_ + _FP8_BLOCK - 1) // _FP8_BLOCK
     k_blocks = (k_ + _FP8_BLOCK - 1) // _FP8_BLOCK
-    w = w_fp8.to(torch.float32)
-    pad_n = n_blocks * _FP8_BLOCK - n_
-    pad_k = k_blocks * _FP8_BLOCK - k_
-    if pad_n or pad_k:
-        w = torch.nn.functional.pad(w, (0, pad_k, 0, pad_n))
-    w_blocks = w.reshape(n_blocks, _FP8_BLOCK, k_blocks, _FP8_BLOCK)
-    scale = w_scale.to(torch.float32)[:n_blocks, :k_blocks]
-    w_deq = (w_blocks * scale[:, None, :, None]).reshape(
-        n_blocks * _FP8_BLOCK, k_blocks * _FP8_BLOCK
-    )[:n_, :k_]
-    out = torch.matmul(x.to(torch.float32), w_deq.transpose(0, 1))
+    cache_key = (
+        id(w_fp8),
+        # Inference tensors (created under torch.inference_mode) do not track a
+        # version counter; treat them as version 0 so the key stays stable.
+        _tensor_version(w_fp8),
+        w_fp8.data_ptr(),
+        w_scale.data_ptr(),
+    )
+    w_deq16 = _FP8_NPU_DEQUANT_CACHE.get(cache_key)
+    if w_deq16 is None:
+        w = w_fp8.detach().to(device="cpu", dtype=torch.float32)
+        scale = w_scale.detach().to(device="cpu", dtype=torch.float32)
+        pad_n = n_blocks * _FP8_BLOCK - n_
+        pad_k = k_blocks * _FP8_BLOCK - k_
+        if pad_n or pad_k:
+            w = torch.nn.functional.pad(w, (0, pad_k, 0, pad_n))
+        w_blocks = w.reshape(n_blocks, _FP8_BLOCK, k_blocks, _FP8_BLOCK)
+        w_deq = (w_blocks * scale[:n_blocks, :k_blocks][:, None, :, None]).reshape(
+            n_blocks * _FP8_BLOCK, k_blocks * _FP8_BLOCK
+        )[:n_, :k_]
+        w_deq16 = w_deq.to(torch.float16).contiguous()
+        if len(_FP8_NPU_DEQUANT_CACHE) >= _FP8_NPU_DEQUANT_CACHE_MAX:
+            _FP8_NPU_DEQUANT_CACHE.clear()
+        _FP8_NPU_DEQUANT_CACHE[cache_key] = w_deq16
+    out = torch.matmul(
+        x.to(torch.float32),
+        w_deq16.to(device=x.device, dtype=torch.float32).transpose(0, 1),
+    )
     return out.to(torch.bfloat16)
 
 
