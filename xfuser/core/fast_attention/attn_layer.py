@@ -205,14 +205,19 @@ class xFuserFastAttention:
                     is_causal=False,
                 ).transpose(1, 2)
             elif method.has(FastAttnMethod.FULL_ATTN) or method.has(FastAttnMethod.RESIDUAL_WINDOW_ATTN):
-                if flash_attn is None:
-                    # R14/C11 NPU / no-flash-attn fallback: DiTFastAttn's inner
-                    # flash_attn is CUDA-only.  Run the standard attention path
+                from xfuser.envs import _is_npu
+
+                if _is_npu() and flash_attn is None:
+                    # R14/C11 NPU-only fallback: DiTFastAttn's inner flash_attn is
+                    # CUDA-only.  On NPU run the standard attention path
                     # (F.scaled_dot_product_attention) so `--use_fast_attn` stays
-                    # correct on NPU instead of asserting.  The window compression
-                    # benefit is lost; the output is the exact standard attention
+                    # correct instead of asserting.  The window compression benefit
+                    # is lost; the output is the exact standard attention
                     # (conservative default while the FIA decision is pending).
-                    # CUDA/ROCm flash_attn path is untouched below.
+                    # Gated on is_npu so a CUDA/ROCm host without flash_attn keeps
+                    # the original `flash_attn is not None` assertion below (GPU
+                    # semantics byte-for-byte unchanged). CUDA/ROCm flash_attn
+                    # path is untouched below.
                     hidden_states = F.scaled_dot_product_attention(
                         query.transpose(1, 2),
                         key.transpose(1, 2),
