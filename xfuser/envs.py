@@ -14,7 +14,13 @@ import torch
 # NPU device is actually present. A host that has torch_npu installed but no NPU
 # hardware (torch.npu.is_available() is False) keeps its original device semantics
 # untouched instead of being mis-mapped to a non-existent npu backend.
-_NPU_AVAILABLE = hasattr(torch, "npu") and torch.npu.is_available()
+try:
+    _NPU_AVAILABLE = hasattr(torch, "npu") and torch.npu.is_available()
+except Exception:
+    # torch_npu registered but CANN/ACL init failed (e.g. version mismatch,
+    # no driver): treat as no NPU so `import xfuser.envs` never crashes on a
+    # CUDA/CPU host. The GPU/CPU code path stays byte-for-byte unchanged.
+    _NPU_AVAILABLE = False
 if _NPU_AVAILABLE:
     try:
         from torch_npu.contrib import transfer_to_npu  # noqa: F401
@@ -123,8 +129,11 @@ def _is_npu():
     try:
         if hasattr(torch, "npu") and torch.npu.is_available():
             return True
-    except ModuleNotFoundError:
+    except Exception:
+        # torch_npu importable but CANN/ACL init raised (version mismatch,
+        # missing runtime): behave as no NPU rather than crashing callers.
         return False
+    return False
 
 
 def get_device(local_rank: int) -> torch.device:
