@@ -100,6 +100,18 @@ _FP8_NPU_DEQUANT_CACHE: dict = {}
 _FP8_NPU_DEQUANT_CACHE_MAX = 1024
 
 
+def clear_fp8_npu_dequant_cache() -> None:
+    """Clear the NPU block-128 dequant cache (loading-time guard).
+
+    The cache key mixes id()/data_ptr()/_version; inference tensors keep
+    _version == 0, so if a weight tensor is freed and a new tensor is later
+    allocated at the same address, a stale dequantized entry from a previous
+    model could be served. Steady-state inference does not trigger it, but
+    clearing at weight-load time removes the hazard.
+    """
+    _FP8_NPU_DEQUANT_CACHE.clear()
+
+
 def _tensor_version(t: torch.Tensor) -> int:
     try:
         return t._version
