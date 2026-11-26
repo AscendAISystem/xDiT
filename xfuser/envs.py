@@ -10,10 +10,16 @@ import torch
 # It must be imported before any other module touches torch device APIs, hence the
 # position at the very top of envs (the first device-probing module the library
 # imports).
-try:
-    from torch_npu.contrib import transfer_to_npu  # noqa: F401
-except ImportError:
-    pass
+# Dual gate: activate the auto-migration only when torch_npu is importable AND an
+# NPU device is actually present. A host that has torch_npu installed but no NPU
+# hardware (torch.npu.is_available() is False) keeps its original device semantics
+# untouched instead of being mis-mapped to a non-existent npu backend.
+_NPU_AVAILABLE = hasattr(torch, "npu") and torch.npu.is_available()
+if _NPU_AVAILABLE:
+    try:
+        from torch_npu.contrib import transfer_to_npu  # noqa: F401
+    except ImportError:
+        pass
 
 import diffusers
 from collections.abc import MutableMapping
