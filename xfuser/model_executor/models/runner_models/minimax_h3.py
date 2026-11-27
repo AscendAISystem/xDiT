@@ -1304,15 +1304,15 @@ class xFuserVDNMiniMaxH3Model(xFuserMiniMaxH3Model):
         "attn.to_out_linear",  # linear-attention (Video-Delta) output projection
         "ff.net.2",  # FFN down projection
     )
-    # INT8 mirrors the FP8 allowlist (same five transformer-block linear types).
-    # The VDN linear_branch's small gate linears (FrameAlpha/OutputGate/SoftmaxGate)
-    # read .weight directly in forward, so they must stay nn.Linear and are excluded.
-    settings.int8_gemm_include_suffixes = (
-        "attn.to_qkv",
-        "ff.net.0.proj",
-        "attn.to_out.0",
-        "attn.to_out_linear",
-        "ff.net.2",
+    # INT8 converts every transformer-block linear (including the huge adaln_proj.linear,
+    # QKV and FFN projections) EXCEPT the VDN linear_branch's custom gate subtrees, whose
+    # forward reads ``self.down.weight`` / ``self.up.weight`` directly (they must stay
+    # nn.Linear). Converting adaln_proj matters: it is the single largest weight (~24 GiB
+    # bf16) and leaving it bf16 makes the model exceed one 64G card.
+    settings.int8_gemm_include_suffixes = None
+    settings.int8_gemm_exclude_substrings = (
+        "attn.linear_attention",  # VDNFrameAlpha (alpha.down/up read .weight) + siblings
+        "attn.softmax_gate",  # VDNSoftmaxGate (small, custom)
     )
 
     # FSDP / fp4 / hybrid-attn schedule off. Ulysses is supported via the VDN

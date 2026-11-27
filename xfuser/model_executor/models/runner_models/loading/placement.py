@@ -292,9 +292,12 @@ def _convert_int8_on_device(loader, local_rank) -> None:
     # it to the NPU device; the device string must name the NPU, not cuda, or the move
     # targets a non-existent device. CUDA/ROCm keep their cuda device string.
     device = f"npu:{local_rank}" if _is_npu() else f"cuda:{local_rank}"
+    exclude_substrings = tuple(
+        getattr(model.settings, "int8_gemm_exclude_substrings", None) or ()
+    )
     for module_name in model.settings.int8_gemm_module_list:
         component_name = module_name.partition(".")[0]
-        convert, filter_fn = conversion_filter(
+        convert, base_filter = conversion_filter(
             module_name,
             loader.quantization_ledger.streaming_targets,
             include_suffixes=getattr(model.settings, "int8_gemm_include_suffixes", None),
@@ -309,6 +312,18 @@ def _convert_int8_on_device(loader, local_rank) -> None:
                 stream_quant=False,
             ).descriptor
             log(descriptor.log_message())
+        filter_fn = None
+        if base_filter is not None or exclude_substrings:
+
+            def filter_fn(_module, _fqn, _module_name=module_name, _base_filter=base_filter):
+                if _base_filter is not None and not _base_filter(_module, _fqn):
+                    return False
+                if exclude_substrings:
+                    full_path = _module_name if not _fqn else f"{_module_name}.{_fqn}"
+                    if any(sub in full_path for sub in exclude_substrings):
+                        return False
+                return True
+
         convert_kwargs = {}
         if filter_fn is not None:
             convert_kwargs["filter_fn"] = filter_fn
