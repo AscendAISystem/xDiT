@@ -72,36 +72,6 @@ _NPU_QUANT_NOT_ENABLED = (
 )
 
 
-@dataclass(frozen=True)
-class NpuQuantProbeResult:
-    """The loader's quant-solution answer on NPU (R12 probe branch).
-
-    ``solution == 'none'`` means the loader explicitly falls back to unquantized
-    (original-precision) weights -- the conservative default while R06/C04 are
-    pending. ``solution == 'npu'`` is reserved for the future npu_quant_matmul /
-    npu_transpose_quant_batchmatmul hookup after the decision. ``None`` on
-    non-NPU platforms (the probe does not apply there).
-    """
-
-    solution: str | None
-    reason: str | None = None
-
-
-def npu_quant_probe() -> NpuQuantProbeResult:
-    """Runtime quant-solution probe: on NPU, explicitly report 'none' (降级不量化).
-
-    GPU/ROCm/CPU return ``solution=None`` (not applicable) -- this helper exists
-    to give the NPU loader a single auditable answer to "which quantization
-    solution does this run use", defaulting to no quantization until R06/C04
-    are decided by the user.
-    """
-    from xfuser.envs import _is_npu
-
-    if _is_npu():
-        return NpuQuantProbeResult(solution="none", reason=_NPU_QUANT_NOT_ENABLED)
-    return NpuQuantProbeResult(solution=None, reason=None)
-
-
 def _probe_torchao_config(kind: str) -> tuple[bool, str | None]:
     try:
         installed = Version(version("torchao"))

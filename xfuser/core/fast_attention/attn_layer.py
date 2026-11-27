@@ -17,41 +17,6 @@ from enum import Flag, auto
 from .fast_attn_state import get_fast_attn_window_size
 
 
-class _FastAttnPath:
-    """Which attention path DiTFastAttn resolves to on this platform.
-
-    ``path`` values:
-      * ``"compression"`` — flash_attn present, DiTFastAttn compression runs
-        (CUDA/ROCm only; unchanged original behaviour).
-      * ``"npu"`` — NPU host: inner flash_attn is CUDA-only, so the windowed /
-        full attention runs through ``F.scaled_dot_product_attention`` (FIA /
-        standard-attention path).  Compression benefit is lost; the standard
-        result is exact (R14/C11 conservative default pending the fork decision).
-      * ``"standard"`` — no flash_attn and not NPU: standard-attention fallback.
-    """
-
-    def __init__(self, path: str):
-        self.path = path
-
-
-def resolve_fast_attn_path() -> _FastAttnPath:
-    """Return the fast-attention execution path for the current device.
-
-    On NPU, DiTFastAttn's inner ``flash_attn`` is unavailable (CUDA-only), so
-    the conservative default is the standard attention path (``"npu"``): the
-    windowed/compression kernels are replaced by ``F.scaled_dot_product_attention``
-    so ``--use_fast_attn`` stays correct rather than aborting.  On a CUDA/ROCm
-    host with flash_attn installed the original compression path is returned.
-    """
-    from xfuser.envs import _is_npu
-
-    if _is_npu():
-        return _FastAttnPath("npu")
-    if flash_attn is None:
-        return _FastAttnPath("standard")
-    return _FastAttnPath("compression")
-
-
 class FastAttnMethod(Flag):
     FULL_ATTN = auto()
     RESIDUAL_WINDOW_ATTN = auto()
