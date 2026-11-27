@@ -12,7 +12,7 @@ device, so it converts after.
 
 from xfuser.core.distributed import get_world_group
 from xfuser.core.utils.runner_utils import log, rgetattr
-from xfuser.envs import _is_cuda
+from xfuser.envs import _is_cuda, _is_npu
 from .format_backends import (
     module_path_is_covered,
     module_paths_overlap,
@@ -65,6 +65,14 @@ def place_pipeline_components(loader) -> None:
     if adapter is not None and adapter.converts_before_device_move:
         _convert_fp8_on_host(loader, adapter, local_rank, offload_requested)
 
+    # NPU INT8 (AITER host-rewrite, module docstring above): quantize on the host and stream the
+    # int8 weights to the device BEFORE the bf16 transformer is moved. Otherwise the bf16 module
+    # (~62G) has to be device-resident first and cannot fit on one 910B3 card (OOM at the
+    # offload-resident move below). Mirrors FP8's converts_before_device_move; ROCm/CUDA keeps the
+    # after-move walk below (AITER 4-wave shuffle needs the weights on the device).
+    if model.config.use_int8_gemms and _is_npu():
+        _convert_int8_on_device(loader, local_rank)
+
     if not offload_requested:
         model.pipe = model.pipe.to(f"cuda:{local_rank}")
     else:
@@ -87,7 +95,7 @@ def place_pipeline_components(loader) -> None:
     if adapter is not None and not adapter.converts_before_device_move and not model.config.use_fp4_gemms:
         _convert_fp8_on_device(loader, adapter, local_rank)
 
-    if model.config.use_int8_gemms:
+    if model.config.use_int8_gemms and not _is_npu():
         _convert_int8_on_device(loader, local_rank)
 
 
