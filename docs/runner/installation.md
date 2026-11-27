@@ -70,7 +70,12 @@ The linked YAML files configure a separate benchmark harness. The runner has no
 
 ### Ascend
 
-Install a compatible Ascend runtime and PyTorch NPU environment. The Ring path
+Install a compatible Ascend runtime and PyTorch NPU environment. Use a
+`torch_npu` build matched to both your CANN Toolkit and PyTorch version; on a
+CPU-only PyTorch base, install `torch` with the CPU wheel index
+(`pip install torch --index-url https://download.pytorch.org/whl/cpu`) before
+the matching `torch_npu`. Restrict the visible cards with
+`ASCEND_RT_VISIBLE_DEVICES` (comma-separated indices). The Ring path
 also needs `yunchang.ring.utils.update_npu_out`; one compatible helper revision is:
 
 ```bash
