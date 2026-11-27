@@ -316,6 +316,7 @@ class ModelSettings:
     int8_gemm_module_list: List[str] = None
     fp8_gemm_module_list: List[str] = None
     fp8_text_encoder_module_list: List[str] = None
+    int8_gemm_include_suffixes: Optional[Tuple[str, ...]] = None
     fp8_gemm_include_suffixes: Optional[Tuple[str, ...]] = None
     fp4_gemm_module_list: List[str] = None
     fp8_precision_overrides: Tuple[str] = None

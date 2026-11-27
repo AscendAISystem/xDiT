@@ -692,6 +692,7 @@ class xFuserMiniMaxH3Model(MiniMaxH3TextEncoderMixin, xFuserModel):
         fp8_gemm_include_suffixes=("attn.to_qkv", "ff.net.0.proj"),
         fp4_gemm_module_list=["transformer.transformer_blocks"],
         int8_gemm_module_list=["transformer.transformer_blocks"],
+        int8_gemm_include_suffixes=("attn.to_qkv", "ff.net.0.proj"),
         fp8_precision_overrides=_FP4_FP8_BLOCKS,
         fp8_precision_override_suffixes=(
             "attn.to_out.0",
@@ -1303,6 +1304,16 @@ class xFuserVDNMiniMaxH3Model(xFuserMiniMaxH3Model):
         "attn.to_out_linear",  # linear-attention (Video-Delta) output projection
         "ff.net.2",  # FFN down projection
     )
+    # INT8 mirrors the FP8 allowlist (same five transformer-block linear types).
+    # The VDN linear_branch's small gate linears (FrameAlpha/OutputGate/SoftmaxGate)
+    # read .weight directly in forward, so they must stay nn.Linear and are excluded.
+    settings.int8_gemm_include_suffixes = (
+        "attn.to_qkv",
+        "ff.net.0.proj",
+        "attn.to_out.0",
+        "attn.to_out_linear",
+        "ff.net.2",
+    )
 
     # FSDP / fp4 / hybrid-attn schedule off. Ulysses is supported via the VDN
     # processor's head-sharded all-to-all path (per-head FLOP split, correct on
@@ -1449,6 +1460,7 @@ class xFuserMiniMaxH3Ref2VAModel(xFuserMiniMaxH3Model):
         fp8_gemm_module_list=["transformer_ref.transformer_blocks"],
         fp8_gemm_include_suffixes=("attn.to_qkv", "ff.net.0.proj"),
         fp4_gemm_module_list=["transformer_ref.transformer_blocks"],
+        int8_gemm_include_suffixes=("attn.to_qkv", "ff.net.0.proj"),
         fp8_precision_overrides=_FP4_FP8_BLOCKS,
         fp8_precision_override_suffixes=(
             "attn.to_out.0",
