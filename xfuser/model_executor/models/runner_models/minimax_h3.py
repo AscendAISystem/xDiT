@@ -691,6 +691,7 @@ class xFuserMiniMaxH3Model(MiniMaxH3TextEncoderMixin, xFuserModel):
         fp8_gemm_module_list=["transformer.transformer_blocks"],
         fp8_gemm_include_suffixes=("attn.to_qkv", "ff.net.0.proj"),
         fp4_gemm_module_list=["transformer.transformer_blocks"],
+        int8_gemm_module_list=["transformer.transformer_blocks"],
         fp8_precision_overrides=_FP4_FP8_BLOCKS,
         fp8_precision_override_suffixes=(
             "attn.to_out.0",
@@ -721,6 +722,11 @@ class xFuserMiniMaxH3Model(MiniMaxH3TextEncoderMixin, xFuserModel):
         fully_shard_degree=True,
         use_fp8_gemms=True,
         use_fp4_gemms=True,
+        # F23 (W27): NPU int8 w8a8 via npu_quant_matmul. Both flags are required — the
+        # load contract needs (INT8, AITER) for the NPU backend and the config
+        # validation gates on use_int8_gemms (base_model._validate_config).
+        use_int8_gemms=True,
+        use_aiter_int8_gemms=True,
         use_hybrid_attn_schedule=True,
         supports_sol_attention_backends=True,
         enable_slicing=False,

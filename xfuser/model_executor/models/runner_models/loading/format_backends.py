@@ -67,8 +67,12 @@ class FormatBackendCapabilities:
 
 
 _NPU_QUANT_NOT_ENABLED = (
-    "quantized GEMM is not enabled on NPU (R06/C04/R12 pending decision); "
+    "quantized GEMM backend is not enabled on NPU for this format; "
     "loader falls back to unquantized weights"
+)
+_NPU_INT8_FSDP_NOT_VALIDATED = (
+    "INT8 FSDP placement on NPU is not validated yet (PoC is single-NPU); "
+    "keep fully_shard_degree at 1 for --gemm_quantization int8 on NPU"
 )
 
 
@@ -392,17 +396,18 @@ def probe_format_backend_capabilities(
     from xfuser.envs import _is_npu
 
     if _is_npu():
-        # R12 NPU probe branch (conservative default): no FP4/FP6/INT8 quantized-GEMM
-        # backend is enabled on NPU yet (R06/C04 pending). Report every capability
-        # False with an explicit NPU reason so the loader falls back to unquantized
-        # weights instead of selecting a CUDA/HIP backend. CUDA/ROCm probing below
-        # untouched.
+        # R12/R06/C04 NPU probe branch: INT8 w8a8 via torch_npu.npu_quant_matmul is
+        # enabled (aiter_int8=True, only the AITER/ROCm 4-wave shape gate is skipped on
+        # NPU). FP4/FP6/A6W4 and the TorchAO INT8 tensor-subclass backends stay off on
+        # NPU with an explicit reason so the loader falls back to unquantized weights
+        # instead of selecting a CUDA/HIP backend. INT8 FSDP placement is not validated
+        # on NPU yet (PoC is single-NPU). CUDA/ROCm probing below untouched.
         return FormatBackendCapabilities(
             torchao_nvfp4=False,
             aiter_mxfp4=False,
             aiter_mxfp6=False,
             aiter_a6w4=False,
-            aiter_int8=False,
+            aiter_int8=True,
             torchao_int8=False,
             torchao_nvfp4_streaming=False,
             torchao_int8_streaming=False,
@@ -415,7 +420,7 @@ def probe_format_backend_capabilities(
             aiter_mxfp4_reason=_NPU_QUANT_NOT_ENABLED,
             aiter_mxfp6_reason=_NPU_QUANT_NOT_ENABLED,
             aiter_a6w4_reason=_NPU_QUANT_NOT_ENABLED,
-            aiter_int8_reason=_NPU_QUANT_NOT_ENABLED,
+            aiter_int8_reason=None,
             torchao_int8_reason=_NPU_QUANT_NOT_ENABLED,
             torchao_nvfp4_streaming_reason=_NPU_QUANT_NOT_ENABLED,
             torchao_int8_streaming_reason=_NPU_QUANT_NOT_ENABLED,
@@ -423,7 +428,7 @@ def probe_format_backend_capabilities(
             torchao_int8_fsdp_reason=_NPU_QUANT_NOT_ENABLED,
             aiter_mxfp4_fsdp_reason=_NPU_QUANT_NOT_ENABLED,
             aiter_mxfp6_fsdp_reason=_NPU_QUANT_NOT_ENABLED,
-            aiter_int8_fsdp_reason=_NPU_QUANT_NOT_ENABLED,
+            aiter_int8_fsdp_reason=_NPU_INT8_FSDP_NOT_VALIDATED,
         )
     if cuda_probe is None or hip_probe is None:
         from xfuser.envs import _is_cuda, _is_hip

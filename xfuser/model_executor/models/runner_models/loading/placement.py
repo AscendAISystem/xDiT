@@ -278,6 +278,12 @@ def _convert_fp8_on_device(loader, adapter, local_rank) -> None:
 def _convert_int8_on_device(loader, local_rank) -> None:
     model = loader.model
     adapter = loader.backends.format
+    from xfuser.envs import _is_npu
+
+    # NPU host-quantizes the INT8 weight (see load_and_quantize_weights) and then moves
+    # it to the NPU device; the device string must name the NPU, not cuda, or the move
+    # targets a non-existent device. CUDA/ROCm keep their cuda device string.
+    device = f"npu:{local_rank}" if _is_npu() else f"cuda:{local_rank}"
     for module_name in model.settings.int8_gemm_module_list:
         component_name = module_name.partition(".")[0]
         convert, filter_fn = conversion_filter(
@@ -299,6 +305,6 @@ def _convert_int8_on_device(loader, local_rank) -> None:
             convert_kwargs["filter_fn"] = filter_fn
         adapter.convert_module(
             rgetattr(model.pipe, module_name),
-            device=f"cuda:{local_rank}",
+            device=device,
             **convert_kwargs,
         )
