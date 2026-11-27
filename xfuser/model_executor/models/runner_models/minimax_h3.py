@@ -599,18 +599,27 @@ class MiniMaxH3TextEncoderMixin:
 
         ModularPipeline has no enable_model_cpu_offload, and the 63 GB Qwen3-VL encoder is the one
         component that runs once per request, so it is the one worth leaving on the host. Leaf-level
-        group offload keeps its weights pinned there and streams them in layer by layer, so nothing
+        group offload keeps its weights there and streams them in layer by layer, so nothing
         is copied back after encoding. _validate_config refuses the other offload modes.
         """
         if not self.config.enable_model_cpu_offload:
             return
         from diffusers.hooks import apply_group_offloading
+        from xfuser.envs import _is_npu
 
         log(
             f"Enabling {self.settings.model_name} CPU offload: text encoder streamed from host, "
             "transformer and VAEs on device."
         )
-        apply_group_offloading(module=self.pipe.text_encoder, **self._group_offload_kwargs("leaf_level"))
+        kwargs = self._group_offload_kwargs("leaf_level")
+        if _is_npu():
+            # NPU: skip pin_memory for the 66G text encoder. pin_memory() stages a full
+            # pinned copy through the CANN host allocator (aclrtMallocHost), which can
+            # exhaust the driver's host-memory pool on a shared machine and is a CUDA H2D
+            # optimization the NPU transfer path does not need. Unpinned group offload
+            # streams the same layers on demand.
+            kwargs["low_cpu_mem_usage"] = True
+        apply_group_offloading(module=self.pipe.text_encoder, **kwargs)
 
     @staticmethod
     def _build_text_encoder_tp_plan(num_layers: int):
