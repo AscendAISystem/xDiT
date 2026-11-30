@@ -660,6 +660,14 @@ class MiniMaxH3TextEncoderMixin:
 
         device = torch.device(f"cuda:{world_group.local_rank}")
         language_model = text_encoder.model.language_model
+        if _is_npu():
+            # NPU: shard on the host before the device move. The CUDA branch below moves
+            # the whole ~66 GB bf16 encoder to the device first and only then shards it,
+            # which needs ~66 GB/rank of device memory during loading and OOMs once the
+            # int8 transformer and the VAEs are already resident. Sharding on the host
+            # keeps only the local 1/degree slice on the device (16.5 GB/rank at TP4).
+            self._shard_text_encoder_on_host(text_encoder, degree)
+            return
         text_encoder.to(device)
         mesh = DeviceMesh.from_group(world_group.device_group, "cuda")
         parallelize_module(
@@ -668,6 +676,84 @@ class MiniMaxH3TextEncoderMixin:
             parallelize_plan=self._build_text_encoder_tp_plan(len(language_model.layers)),
             src_data_rank=None,
         )
+        text_encoder._xfuser_tp_mesh = mesh
+        log(f"Sharded {self.settings.model_name} Qwen3-VL text encoder with TP{degree}.")
+
+    def _shard_text_encoder_on_host(self, text_encoder, degree) -> None:
+        """NPU-only host-side TP sharding of the Qwen3-VL text encoder.
+
+        The CUDA path moves the whole ~66 GB bf16 encoder to the device and only
+        then shards it (``parallelize_module``), so loading needs ~66 GB/rank of
+        device memory. On NPU the int8 transformer and the VAEs are already
+        resident at that point and the move OOMs. Instead of moving the encoder
+        first, every plan Linear is narrowed to its local 1/degree slice on the
+        host and wrapped in a DTensor with exactly the mesh/placements
+        ``parallelize_module`` would produce, so only the local shard is ever
+        copied to the device and the full host copy is dropped as the parameter
+        is replaced. ``parallelize_module`` is then re-applied to install the
+        same prepare-input/to-local forward hooks the CUDA path gets (the
+        parameters are already DTensors with matching placements, so the
+        re-distribution is a no-op). Forward semantics are therefore identical:
+        the TP all-reduce for the row-wise projections is carried by the DTensor
+        collective communication, exactly as on the CUDA path.
+        """
+        from torch import nn
+        from torch.distributed.device_mesh import DeviceMesh
+        from torch.distributed.tensor import DTensor, Replicate, Shard
+        from torch.distributed.tensor.parallel import (
+            ColwiseParallel,
+            RowwiseParallel,
+            parallelize_module,
+        )
+
+        world_group = get_world_group()
+        language_model = text_encoder.model.language_model
+        mesh = DeviceMesh.from_group(world_group.device_group, "npu")
+        plan = self._build_text_encoder_tp_plan(len(language_model.layers))
+        rank_in_group = world_group.rank_in_group
+        world_size = world_group.world_size
+
+        def _local_dtensor(tensor, placement):
+            # from_local copies only this local shard to the device (its device
+            # move uses the mesh's device type); nn.Parameter resets the DTensor
+            # to a leaf so parallelize_module's re-distribution is a no-op.
+            return nn.Parameter(DTensor.from_local(tensor, mesh, [placement], run_check=False))
+
+        for module_path, style in plan.items():
+            try:
+                submodule = language_model.get_submodule(module_path)
+            except AttributeError:
+                # Same skip behaviour as parallelize_module's fnmatch resolution:
+                # a plan key that does not resolve is not sharded.
+                continue
+            weight = submodule.weight
+            if isinstance(style, ColwiseParallel):
+                # ColwiseParallel: weight [out, in] -> Shard(0); bias [out] -> Shard(0).
+                shard_size = weight.shape[0] // world_size
+                local_weight = weight.narrow(0, rank_in_group * shard_size, shard_size).contiguous()
+                submodule.register_parameter("weight", _local_dtensor(local_weight, Shard(0)))
+                if submodule.bias is not None:
+                    local_bias = submodule.bias.narrow(0, rank_in_group * shard_size, shard_size).contiguous()
+                    submodule.register_parameter("bias", _local_dtensor(local_bias, Shard(0)))
+            elif isinstance(style, RowwiseParallel):
+                # RowwiseParallel: weight [out, in] -> Shard(1); bias [out] -> Replicate.
+                shard_size = weight.shape[1] // world_size
+                local_weight = weight.narrow(1, rank_in_group * shard_size, shard_size).contiguous()
+                submodule.register_parameter("weight", _local_dtensor(local_weight, Shard(1)))
+                if submodule.bias is not None:
+                    submodule.register_parameter("bias", _local_dtensor(submodule.bias, Replicate()))
+            else:
+                raise RuntimeError(f"Unsupported text encoder TP style {style!r}")
+
+        parallelize_module(
+            language_model,
+            device_mesh=mesh,
+            parallelize_plan=plan,
+            src_data_rank=None,
+        )
+        # Move the non-plan parameters (embed_tokens, norms, ...) to the device; the
+        # DTensor shards above are already there (from_local placed them).
+        text_encoder.to(torch.device(f"npu:{world_group.local_rank}"))
         text_encoder._xfuser_tp_mesh = mesh
         log(f"Sharded {self.settings.model_name} Qwen3-VL text encoder with TP{degree}.")
 
