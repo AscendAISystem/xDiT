@@ -143,5 +143,31 @@ class TestPackagesInfoIsLazy(unittest.TestCase):
         self.assertIsNone(info.get("has_unknown"))
 
 
+class TestIsNpuHardening(unittest.TestCase):
+    """W26: ``_is_npu()`` never raises, whatever torch_npu/CANN reports."""
+
+    def _npu_host(self, is_available):
+        return types.SimpleNamespace(npu=types.SimpleNamespace(is_available=is_available))
+
+    def test_npu_available_returns_true(self):
+        with patch("xfuser.envs.torch", self._npu_host(lambda: True)):
+            self.assertTrue(envs._is_npu())
+
+    def test_npu_unavailable_returns_false(self):
+        with patch("xfuser.envs.torch", self._npu_host(lambda: False)):
+            self.assertFalse(envs._is_npu())
+
+    def test_no_npu_attribute_returns_false(self):
+        with patch("xfuser.envs.torch", types.SimpleNamespace()):
+            self.assertFalse(envs._is_npu())
+
+    def test_is_available_raising_is_hardened_to_false(self):
+        def boom():
+            raise RuntimeError("CANN/ACL init failed")
+
+        with patch("xfuser.envs.torch", self._npu_host(boom)):
+            self.assertFalse(envs._is_npu())
+
+
 if __name__ == "__main__":
     unittest.main()
