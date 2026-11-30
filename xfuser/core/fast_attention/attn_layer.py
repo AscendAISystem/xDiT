@@ -92,7 +92,9 @@ class xFuserFastAttention:
 
         # Before calculating the attention, prepare the related parameters
         method = self.steps_method[attn.stepi] if attn.stepi < len(self.steps_method) else FastAttnMethod.FULL_ATTN
-        need_compute_residual = self.need_compute_residual[attn.stepi] if attn.stepi < len(self.need_compute_residual) else False
+        need_compute_residual = (
+            self.need_compute_residual[attn.stepi] if attn.stepi < len(self.need_compute_residual) else False
+        )
 
         # Run the forward method according to the selected strategy
         residual = hidden_states
@@ -128,7 +130,9 @@ class xFuserFastAttention:
                 batch_size, channel, height, width = hidden_states.shape
                 hidden_states = hidden_states.view(batch_size, channel, height * width).transpose(1, 2)
 
-            batch_size, sequence_length, _ = hidden_states.shape if encoder_hidden_states is None else encoder_hidden_states.shape
+            batch_size, sequence_length, _ = (
+                hidden_states.shape if encoder_hidden_states is None else encoder_hidden_states.shape
+            )
             if attention_mask is not None:
                 attention_mask = attn.prepare_attention_mask(attention_mask, sequence_length, batch_size)
                 # scaled_dot_product_attention expects attention_mask shape to be
@@ -157,9 +161,9 @@ class xFuserFastAttention:
             value = value.view(batch_size, -1, attn.heads, head_dim)
 
             if attention_mask is not None:
-                assert (
-                    method.has(FastAttnMethod.RESIDUAL_WINDOW_ATTN) == False
-                ), "Attention mask is not supported in windowed attention"
+                assert not method.has(FastAttnMethod.RESIDUAL_WINDOW_ATTN), (
+                    "Attention mask is not supported in windowed attention"
+                )
 
                 hidden_states = F.scaled_dot_product_attention(
                     query.transpose(1, 2),
@@ -191,7 +195,7 @@ class xFuserFastAttention:
                         is_causal=False,
                     ).transpose(1, 2)
                 elif method.has(FastAttnMethod.FULL_ATTN):
-                    assert flash_attn is not None, f"FlashAttention is not available, please install flash_attn"
+                    assert flash_attn is not None, "FlashAttention is not available, please install flash_attn"
                     all_hidden_states = flash_attn.flash_attn_func(query, key, value)
                     if need_compute_residual:
                         # Compute the full-window attention residual

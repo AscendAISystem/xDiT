@@ -292,9 +292,7 @@ def _convert_int8_on_device(loader, local_rank) -> None:
     # it to the NPU device; the device string must name the NPU, not cuda, or the move
     # targets a non-existent device. CUDA/ROCm keep their cuda device string.
     device = f"npu:{local_rank}" if _is_npu() else f"cuda:{local_rank}"
-    exclude_substrings = tuple(
-        getattr(model.settings, "int8_gemm_exclude_substrings", None) or ()
-    )
+    exclude_substrings = tuple(getattr(model.settings, "int8_gemm_exclude_substrings", None) or ())
     for module_name in model.settings.int8_gemm_module_list:
         component_name = module_name.partition(".")[0]
         convert, base_filter = conversion_filter(

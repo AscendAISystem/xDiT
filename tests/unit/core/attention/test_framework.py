@@ -183,7 +183,9 @@ def _qkv(batch=1, heads=4, q_len=16, kv_len=16, head_dim=128):
     )
 
 
-@pytest.mark.skipif(_is_npu(), reason="torch.compile unsupported on NPU (F20 NEGATIVE); Dynamo under transfer_to_npu aborts the process")
+@pytest.mark.skipif(
+    _is_npu(), reason="torch.compile unsupported on NPU (F20 NEGATIVE); Dynamo under transfer_to_npu aborts the process"
+)
 def test_an_attn_call_built_inside_a_graph_can_have_its_degrees_read():
     """usp builds the AttnCall inside the traced region and kernels read the
     parallel degrees off it -- aiter_sage and MHA v4 both branch on
@@ -834,9 +836,7 @@ def test_platform_is_what_the_process_can_reach_not_what_it_was_built_for():
     # on any host; the hasattr guard keeps it a no-op on hosts without torch.npu
     # (upstream CUDA/ROCm/CPU behavior unchanged).
     npu_unavailable = (
-        mock.patch.object(torch.npu, "is_available", return_value=False)
-        if hasattr(torch, "npu")
-        else nullcontext()
+        mock.patch.object(torch.npu, "is_available", return_value=False) if hasattr(torch, "npu") else nullcontext()
     )
     try:
         with npu_unavailable, mock.patch.object(torch.cuda, "is_available", return_value=False):

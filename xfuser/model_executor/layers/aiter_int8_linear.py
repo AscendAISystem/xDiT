@@ -100,9 +100,7 @@ def _aiter_int8_gemm(
             raise ValueError("NPU INT8 GEMM operands must be two-dimensional")
         k = input_2d.shape[1]
         if weight_preshuffled.shape[1] != k:
-            raise ValueError(
-                f"NPU INT8 GEMM K mismatch: {k} and {weight_preshuffled.shape[1]}"
-            )
+            raise ValueError(f"NPU INT8 GEMM K mismatch: {k} and {weight_preshuffled.shape[1]}")
         x = input_2d.to(torch.float32)
         amax = x.abs().amax(dim=1)
         pertoken_scale = (amax / 127.0).to(torch.float32)

@@ -682,9 +682,7 @@ class xFuserFluxPipeline(xFuserPipelineBaseWrapper):
         # branch, so gather the sibling branch and combine before the scheduler
         # step.  Mirrors SD3's _backbone_forward (SD3 line 728-734).
         if is_pipeline_last_stage() and get_classifier_free_guidance_world_size() == 2:
-            noise_pred_uncond, noise_pred_text = get_cfg_group().all_gather(
-                noise_pred, separate_tensors=True
-            )
+            noise_pred_uncond, noise_pred_text = get_cfg_group().all_gather(noise_pred, separate_tensors=True)
             noise_pred = noise_pred_uncond + self._guidance_scale * (noise_pred_text - noise_pred_uncond)
 
         return noise_pred, encoder_hidden_states

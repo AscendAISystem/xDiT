@@ -339,8 +339,7 @@ def set_window_backend(name: str) -> None:
 
     if _is_npu() and backend != "sdpa":
         logger.warning(
-            "VDN window backend %r is not available on NPU (C12); using 'sdpa' "
-            "(F.scaled_dot_product_attention).",
+            "VDN window backend %r is not available on NPU (C12); using 'sdpa' (F.scaled_dot_product_attention).",
             backend,
         )
         backend = "sdpa"
