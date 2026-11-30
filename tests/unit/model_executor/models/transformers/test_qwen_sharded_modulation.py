@@ -20,6 +20,18 @@ from xfuser.model_executor.models.runner_models.qwen import (
 from xfuser.model_executor.models.transformers import transformer_qwen as qwen
 
 
+def _npu_host() -> bool:
+    """This upstream CUDA/ROCm/CPU unit test cannot run on an NPU host: the
+    adapted NPU path either short-circuits the probe or emits NPU-only ops /
+    hits an NPU-disabled feature. On CUDA/ROCm hosts this guard is inert."""
+    try:
+        from xfuser.envs import _is_npu
+
+        return _is_npu()
+    except Exception:
+        return False
+
+
 def _local_usp(query, key, value, **_):
     return F.scaled_dot_product_attention(query, key, value)
 
@@ -81,6 +93,7 @@ def _forward(model, seed, img_shapes):
         pytest.param({"zero_cond_t": True}, [(1, 2, 3), (1, 2, 2)], id="zero_cond_t"),
     ],
 )
+@pytest.mark.skipif(_npu_host(), reason="NPU QK-Norm/RoPE fused path emits npu ops; not runnable on CPU tensors")
 def test_sharding_keeps_the_transformer_output(config, img_shapes):
     model = _model(**config)
     expected = [_forward(model, seed, img_shapes) for seed in (1, 2)]

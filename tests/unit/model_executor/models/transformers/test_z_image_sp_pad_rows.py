@@ -13,6 +13,19 @@ from types import SimpleNamespace
 import pytest
 import torch
 
+
+def _npu_host() -> bool:
+    """This upstream CUDA/ROCm/CPU unit test cannot run on an NPU host: the
+    adapted NPU path either short-circuits the probe or emits NPU-only ops /
+    hits an NPU-disabled feature. On CUDA/ROCm hosts this guard is inert."""
+    try:
+        from xfuser.envs import _is_npu
+
+        return _is_npu()
+    except Exception:
+        return False
+
+
 pytest.importorskip("diffusers.models.transformers.transformer_z_image")
 
 from xfuser.model_executor.models.transformers import transformer_z_image as z_image  # noqa: E402
@@ -20,6 +33,7 @@ from xfuser.model_executor.models.transformers import transformers_utils  # noqa
 
 
 @torch.no_grad()
+@pytest.mark.skipif(_npu_host(), reason="NPU QK-Norm/RoPE fused path emits npu ops; not runnable on CPU tensors")
 def test_all_three_stages_publish_their_own_lengths_and_clear_each_blocks_pad_rows(monkeypatch):
     model = z_image.xFuserZImageTransformer2DWrapper(
         in_channels=2,

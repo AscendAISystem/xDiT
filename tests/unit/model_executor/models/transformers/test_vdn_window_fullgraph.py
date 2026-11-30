@@ -10,6 +10,18 @@ from xfuser.model_executor.models.transformers.vdn_minimax_h3.linear_branch impo
 )
 
 
+def _npu_host() -> bool:
+    """This upstream CUDA/ROCm/CPU unit test cannot run on an NPU host: the
+    adapted NPU path either short-circuits the probe or emits NPU-only ops /
+    hits an NPU-disabled feature. On CUDA/ROCm hosts this guard is inert."""
+    try:
+        from xfuser.envs import _is_npu
+
+        return _is_npu()
+    except Exception:
+        return False
+
+
 def _case(device, dtype, heads, head_dim):
     # [text 0:3 | video 3:83 (20 frames x 4 rows) | audio 83:85 | pad 85:128]
     layout = VDNH3Layout(
@@ -57,6 +69,7 @@ def sdpa_backend(monkeypatch):
 
 
 @pytest.mark.parametrize("capture_scalar_outputs", [False, True])
+@pytest.mark.skipif(_npu_host(), reason="torch.compile is NEGATIVE on NPU (F20)")
 def test_sdpa_window_compiles_fullgraph(sdpa_backend, capture_scalar_outputs):
     with torch._dynamo.config.patch(capture_scalar_outputs=capture_scalar_outputs):
         _assert_window_compiles_fullgraph(*_case("cpu", torch.float32, 2, 8))

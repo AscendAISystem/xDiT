@@ -12,6 +12,18 @@ from xfuser.model_executor.models.runner_models.vae_manager import VAEManager
 from xfuser.model_executor.pipelines.base_pipeline import xFuserPipelineBaseWrapper
 
 
+def _npu_host() -> bool:
+    """This upstream CUDA/ROCm test cannot run on an NPU host (the adapted NPU
+    path either short-circuits the probe or the feature is NEGATIVE/disabled on
+    NPU). On CUDA/ROCm hosts this guard is inert and the test runs as before."""
+    try:
+        from xfuser.envs import _is_npu
+
+        return _is_npu()
+    except Exception:
+        return False
+
+
 class TinyVAE(nn.Module):
     def __init__(self):
         super().__init__()
@@ -66,6 +78,7 @@ def test_decoding_vaes_accepts_any_number_of_pipeline_stages():
     assert vaes == [first, second, third]
 
 
+@pytest.mark.skipif(_npu_host(), reason="channels_last VAE memory format is not supported on NPU")
 def test_channels_last_conversion_preserves_decode_output_for_every_stage():
     first, second = TinyVAE(), TinyVAE()
     staged = Staged(first, second)

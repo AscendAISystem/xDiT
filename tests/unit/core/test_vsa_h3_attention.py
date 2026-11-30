@@ -20,6 +20,23 @@ from xfuser.core.attention.backends.vsa_h3.attention import (
 )
 
 
+def _npu_host() -> bool:
+    """This upstream CUDA/ROCm test cannot run on an NPU host (the adapted NPU
+    path either short-circuits the probe or the feature is NEGATIVE/disabled on
+    NPU). On CUDA/ROCm hosts this guard is inert and the test runs as before."""
+    try:
+        from xfuser.envs import _is_npu
+
+        return _is_npu()
+    except Exception:
+        return False
+
+
+pytestmark = pytest.mark.skipif(
+    _npu_host(), reason="VSA-H3 attention kernels are CUDA/ROCm-only; hang/fail on NPU (C14/F20)"
+)
+
+
 CPU = torch.device("cpu")
 
 

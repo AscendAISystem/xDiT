@@ -69,7 +69,8 @@ class TestEnvs(unittest.TestCase):
     @patch("xfuser.envs._is_cuda", return_value=False)
     @patch("xfuser.envs._is_mps", return_value=False)
     @patch("xfuser.envs._is_musa", return_value=False)
-    def test_get_device_cpu(self, mock_is_musa, mock_is_mps, mock_is_cuda, mock_is_hip):
+    @patch("xfuser.envs._is_npu", return_value=False)
+    def test_get_device_cpu(self, mock_is_npu, mock_is_musa, mock_is_mps, mock_is_cuda, mock_is_hip):
         device = envs.get_device(0)
         self.assertEqual(device.type, "cpu")
         device_name = envs.get_device_name()
