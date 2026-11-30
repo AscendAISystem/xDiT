@@ -695,6 +695,17 @@ class xFuserModel(abc.ABC):
         """
         return ()
 
+    def _deferred_device_components(self) -> tuple[str, ...]:
+        """Pipeline components kept on the host during placement and moved to the device lazily.
+
+        Empty by default, which makes placement move the whole pipeline with ``pipe.to`` exactly
+        as before. A runner with components that are only needed at decode time -- and would not
+        fit beside the weights that must be resident during load -- names them here; placement
+        leaves those on the host and the runner moves them to the device just before the pipeline
+        runs.
+        """
+        return ()
+
     def _group_offload_kwargs(self, offload_type: str) -> dict:
         kwargs = dict(
             onload_device=self._local_onload_device(),

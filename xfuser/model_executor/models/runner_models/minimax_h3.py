@@ -856,6 +856,63 @@ class xFuserMiniMaxH3Model(MiniMaxH3TextEncoderMixin, xFuserModel):
             return self.pipe
         return SimpleNamespace(transformer=getattr(self.pipe, self._transformer_component_name))
 
+    def _deferred_device_components(self) -> tuple[str, ...]:
+        # H3 4-card NPU load-time peak: the int8 transformer plus the TP-sharded text
+        # encoder and the multi-rank comm state already fill a 910B3 card (measured:
+        # transformer int8 ~40G + text encoder ~16.5G at TP4 ~= 59.4 GiB after placement).
+        # The VAEs are only consumed at decode time, so keep them on the host during
+        # placement and move them lazily just before the first decode.
+        if _is_npu() and (self.config.text_encoder_tp_degree or 1) > 1:
+            return ("vae", "audio_vae")
+        return ()
+
+    def _onload_deferred_device_components(self) -> None:
+        """Move the components placement left on the host onto this rank's device.
+
+        Idempotent: the deferred VAEs land on the device for decode. Empty on every
+        platform where _deferred_device_components returns (), so non-NPU runners never
+        touch an NPU device string here.
+        """
+        for name in self._deferred_device_components():
+            component = getattr(self.pipe, name, None)
+            if component is not None:
+                component.to(torch.device(f"npu:{get_world_group().local_rank}"))
+
+    def _install_deferred_decode_onload(self) -> None:
+        """Onload the deferred VAEs at the first decode, after freeing the transformer.
+
+        The int8 transformer plus the TP-sharded text encoder already fill a 910B3 card,
+        so the VAEs cannot be resident alongside them. They stay on the host through
+        encode+denoise and are moved just before the first VAE decode; the transformer,
+        unused after the denoise loop ends, is offloaded first so the VAE fits. The text
+        encoder stays resident: ModularPipeline.device returns the first component's
+        device, so offloading it would flip _execution_device to CPU and break the later
+        audio decode. Idempotent: a component's ``decode`` is wrapped at most once.
+        """
+        for name in self._deferred_device_components():
+            component = getattr(self.pipe, name, None)
+            if component is None or getattr(component, "_xfuser_deferred_decode", False):
+                continue
+            decode = getattr(component, "decode", None)
+            if decode is None:
+                continue
+
+            def _decode_onload(*args, _decode=decode, **kwargs):
+                transformer = getattr(self.pipe, self._transformer_component_name, None)
+                if transformer is not None:
+                    transformer.to("cpu")
+                self._onload_deferred_device_components()
+                if _is_npu():
+                    # The transformer offload drops ~40G of active memory but the caching
+                    # allocator keeps it reserved, starving direct HCCL allocations (e.g.
+                    # the output-owner all-reduce at save needs a fresh buffer). Release
+                    # the cached blocks back to the device.
+                    torch.npu.empty_cache()
+                return _decode(*args, **kwargs)
+
+            component.decode = _decode_onload
+            component._xfuser_deferred_decode = True
+
     def _post_load_and_state_initialization(self, input_args: dict) -> None:
         super()._post_load_and_state_initialization(input_args)
         if self.loader.replicated_broadcast_load():
@@ -1033,6 +1090,7 @@ class xFuserMiniMaxH3Model(MiniMaxH3TextEncoderMixin, xFuserModel):
             pipe_args["image"] = images[0]
             pipe_args["last_image"] = images[1]
 
+        self._install_deferred_decode_onload()
         state = self.pipe(
             **pipe_args,
         )
@@ -1638,6 +1696,7 @@ class xFuserMiniMaxH3Ref2VAModel(xFuserMiniMaxH3Model):
         if not images:
             raise ValueError("MiniMax-H3 Ref2VA currently requires at least one image reference.")
         references = [MiniMaxH3ImageReference(image=image) for image in images]
+        self._install_deferred_decode_onload()
         state = self.pipe(
             prompt=prompt,
             references=references,

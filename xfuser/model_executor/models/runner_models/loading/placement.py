@@ -10,6 +10,8 @@ bf16 module resident on the device first; torchao swaps in tensor subclasses tha
 device, so it converts after.
 """
 
+import torch
+
 from xfuser.core.distributed import get_world_group
 from xfuser.core.utils.runner_utils import log, rgetattr
 from xfuser.envs import _is_cuda, _is_npu
@@ -74,7 +76,22 @@ def place_pipeline_components(loader) -> None:
         _convert_int8_on_device(loader, local_rank)
 
     if not offload_requested:
-        model.pipe = model.pipe.to(f"cuda:{local_rank}")
+        deferred = model._deferred_device_components()
+        if deferred:
+            # A model keeps some components on the host during load (e.g. a video VAE that
+            # is only needed at decode time and would not fit beside the load-time resident
+            # weights) and moves them just before the pipeline runs. Place every other
+            # component individually, which is equivalent to pipe.to(device) for that same
+            # set; non-module components (schedulers, tokenizers, processors) carry no
+            # device tensors, so pipe.to skips them too. Already-resident components
+            # (transformer streamed by _convert_int8_on_device, TP-sharded text encoder)
+            # make this an idempotent no-op.
+            for name, component in model.pipe.components.items():
+                if name in deferred or not isinstance(component, torch.nn.Module):
+                    continue
+                component.to(f"cuda:{local_rank}")
+        else:
+            model.pipe = model.pipe.to(f"cuda:{local_rank}")
     else:
         # Before FP4/FP6 setup, which quantizes a resident component where it lies.
         for name in model._offload_resident_components():
