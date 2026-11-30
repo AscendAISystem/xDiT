@@ -13,3 +13,4 @@ dist/*
 site/
 .venv-docs/
 *.mp4
+extra-info/
