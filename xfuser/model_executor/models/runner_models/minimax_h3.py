@@ -23,7 +23,7 @@ from xfuser.core.distributed import (
 )
 from xfuser.core.utils.runner_utils import log
 from xfuser.core.utils.video_utils import encode_video_with_audio
-from xfuser.envs import PACKAGES_CHECKER, get_device_name
+from xfuser.envs import PACKAGES_CHECKER, _is_npu, get_device_name
 from xfuser.model_executor.layers import usp_sdma
 from xfuser.model_executor.models.runner_models.base_model import (
     DefaultInputValues,
@@ -702,6 +702,15 @@ class xFuserMiniMaxH3Model(MiniMaxH3TextEncoderMixin, xFuserModel):
         fp4_gemm_module_list=["transformer.transformer_blocks"],
         int8_gemm_module_list=["transformer.transformer_blocks"],
         int8_gemm_include_suffixes=("attn.to_qkv", "ff.net.0.proj"),
+        # F23 (W27): family-level NPU int8 (npu_quant_matmul) declaration. The whole
+        # MiniMax-H3 transformer-block family (base + FastH3/Dense/V2/Turbo/VDN, via
+        # deepcopy inheritance) shares the same int8 layer coverage; VDN-H3 is the
+        # E2E-validated representative (V23) and the base-path registration was
+        # validated by L12_4_W27. Ref2VA overrides this off (separate transformer_ref
+        # pipeline, no int8_gemm_module_list). Models outside the family (e.g. Wan)
+        # keep the flag off so their ROCm AITER-INT8 intent is never routed to an
+        # untested NPU path.
+        int8_npu_validated=True,
         fp8_precision_overrides=_FP4_FP8_BLOCKS,
         fp8_precision_override_suffixes=(
             "attn.to_out.0",
@@ -734,9 +743,12 @@ class xFuserMiniMaxH3Model(MiniMaxH3TextEncoderMixin, xFuserModel):
         use_fp4_gemms=True,
         # F23 (W27): NPU int8 w8a8 via npu_quant_matmul. Both flags are required — the
         # load contract needs (INT8, AITER) for the NPU backend and the config
-        # validation gates on use_int8_gemms (base_model._validate_config).
-        use_int8_gemms=True,
-        use_aiter_int8_gemms=True,
+        # validation gates on use_int8_gemms (base_model._validate_config). Gated on
+        # _is_npu(): this int8 path is a validated NPU PoC only, so GPU/ROCm must not
+        # claim MiniMax-H3 int8 (the AITER 4-wave shape gate is ROCm-gfx950-only and
+        # the torchao INT8 path was never validated for this model).
+        use_int8_gemms=_is_npu(),
+        use_aiter_int8_gemms=_is_npu(),
         use_hybrid_attn_schedule=True,
         supports_sol_attention_backends=True,
         enable_slicing=False,
@@ -1483,6 +1495,17 @@ class xFuserMiniMaxH3Ref2VAModel(xFuserMiniMaxH3Model):
             },
         },
         valid_tasks=["ref2va"],
+    )
+
+    # Ref2VA runs a separate transformer_ref pipeline whose int8 conversion is not
+    # implemented (no int8_gemm_module_list) and never validated on NPU, so its int8
+    # capability is off on every platform. Keeping the base capability would let
+    # --gemm_quantization int8 pass config validation and fail only later at load
+    # (the selection layer's int8_npu_validated filter), a two-level mismatch.
+    capabilities = dataclasses.replace(
+        xFuserMiniMaxH3Model.capabilities,
+        use_int8_gemms=False,
+        use_aiter_int8_gemms=False,
     )
 
     def _load_model(self):

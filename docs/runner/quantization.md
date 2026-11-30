@@ -19,9 +19,12 @@ packages and hardware:
 | INT8 | torchao on CUDA, declared by Z-Image and Z-Image-Turbo; AITER's 4-wave INT8 GEMM on ROCm `gfx950`, declared by Wan2.2 T2V. A model runs INT8 only on the platform whose backend it declares. Linear layers the backend cannot take remain unquantized. |
 
 On Ascend NPU, the quantized-GEMM value domain narrows: `fp8` is enabled through a
-host-quantized block-scale reference path (`aiter_block_scale`), while `fp4`, `fp6`,
-`a6w4`, and `int8` are not enabled. `--gemm_quantization a6w4` is explicitly rejected
-on NPU (the AITER mixed-MXFP ASM backend is ROCm `gfx950`-only).
+host-quantized block-scale reference path (`aiter_block_scale`), and `int8` is enabled
+through `torch_npu.npu_quant_matmul` (w8a8: per-token activation scale, per-channel
+weight scale) for the validated MiniMax-H3 family. `fp4`, `fp6`, and `a6w4` are not
+enabled. `--gemm_quantization a6w4` is explicitly rejected on NPU (the AITER mixed-MXFP
+ASM backend is ROCm `gfx950`-only). INT8 FSDP placement on NPU is not validated yet;
+keep `fully_shard_degree` at 1 for `--gemm_quantization int8`.
 
 To quantize a supported text encoder, set `--use_fp8_text_encoder` and a GEMM
 profile containing FP8. For AITER streaming text-encoder FP8

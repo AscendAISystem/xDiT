@@ -67,12 +67,17 @@ class FormatBackendCapabilities:
 
 
 _NPU_QUANT_NOT_ENABLED = (
-    "quantized GEMM backend is not enabled on NPU for this format; "
-    "loader falls back to unquantized weights"
+    "quantized GEMM backend is not enabled on NPU for this format; an explicit "
+    "--gemm_quantization request for it is rejected on NPU (UnsupportedLoadContract)"
 )
 _NPU_INT8_FSDP_NOT_VALIDATED = (
     "INT8 FSDP placement on NPU is not validated yet (PoC is single-NPU); "
     "keep fully_shard_degree at 1 for --gemm_quantization int8 on NPU"
+)
+_NPU_INT8_NOT_VALIDATED = (
+    "INT8 GEMM (npu_quant_matmul) is not validated on NPU for this model; "
+    "--gemm_quantization int8 is rejected on NPU for it (there is no unquantized "
+    "fallback). Only the MiniMax-H3 family (settings.int8_npu_validated) is enabled."
 )
 
 
@@ -397,11 +402,15 @@ def probe_format_backend_capabilities(
 
     if _is_npu():
         # R12/R06/C04 NPU probe branch: INT8 w8a8 via torch_npu.npu_quant_matmul is
-        # enabled (aiter_int8=True, only the AITER/ROCm 4-wave shape gate is skipped on
-        # NPU). FP4/FP6/A6W4 and the TorchAO INT8 tensor-subclass backends stay off on
-        # NPU with an explicit reason so the loader falls back to unquantized weights
-        # instead of selecting a CUDA/HIP backend. INT8 FSDP placement is not validated
-        # on NPU yet (PoC is single-NPU). CUDA/ROCm probing below untouched.
+        # a hardware capability of the NPU host, so aiter_int8=True here (the
+        # AITER/ROCm 4-wave shape gate is skipped on NPU). Which models may use it is
+        # a model-policy decision enforced in QuantizationBackends.format_capabilities
+        # (settings.int8_npu_validated), so models that declare AITER INT8 for ROCm
+        # (e.g. Wan2.2) are not silently routed through an untested NPU path.
+        # FP4/FP6/A6W4 and the TorchAO INT8 tensor-subclass backends stay off on NPU
+        # with an explicit reason so the loader falls back to unquantized weights
+        # instead of selecting a CUDA/HIP backend. INT8 FSDP placement is not
+        # validated on NPU yet (PoC is single-NPU). CUDA/ROCm probing below untouched.
         return FormatBackendCapabilities(
             torchao_nvfp4=False,
             aiter_mxfp4=False,

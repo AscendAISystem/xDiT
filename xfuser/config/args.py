@@ -176,7 +176,7 @@ def _add_gemm_profile_args(parser) -> None:
         default=None,
         help=(
             "Transformer GEMM precision: none, fp8, fp4, fp6, a6w4, int8, or a supported low=fp4,high=<format> pair. "
-            "On Ascend NPU, only fp8 is enabled (host-quantized block-scale reference path); a6w4 is rejected."
+            "On Ascend NPU, fp8 (host-quantized block-scale reference path) and int8 (npu_quant_matmul, MiniMax-H3 family) are enabled; fp4/fp6/a6w4 are rejected. Keep fully_shard_degree at 1 for int8."
         ),
     )
     parser.add_argument(
@@ -511,8 +511,7 @@ class xFuserArgs:
 
             if _is_npu():
                 raise ValueError(
-                    "--use_onediff (onediff/nexfort compile) is not supported on NPU; "
-                    "use --use_torch_compile instead."
+                    "--use_onediff (onediff/nexfort compile) is not supported on NPU; use --use_torch_compile instead."
                 )
 
     def _validate_ulysses_a2a(self) -> None:
@@ -717,13 +716,14 @@ class xFuserArgs:
     def _npu_quantization_value_domain(spec) -> None:
         """C04 value-domain narrowing for ``--gemm_quantization`` on NPU.
 
-        Conservative default while the R06/C04 decision is pending: a6w4 is
-        refused on NPU (A6W4 requires the AITER mixed-MXFP ASM backend on ROCm
-        gfx950; there is no validated NPU counterpart). fp8/int8/mxfp4/mxfp6
-        remain parseable but their backend availability is decided by the W12
-        probe layer, which on NPU reports solution 'none' (loader falls back to
-        unquantized weights) until the decision enables npu_quant_matmul /
-        npu_transpose_quant_batchmatmul. CUDA/ROCm/CPU value domains unchanged.
+        a6w4 is refused on NPU (A6W4 requires the AITER mixed-MXFP ASM backend on
+        ROCm gfx950; there is no validated NPU counterpart). fp8 and int8 are
+        enabled on NPU: fp8 through the host-quantized block-scale reference path,
+        int8 through npu_quant_matmul for models validated on NPU
+        (settings.int8_npu_validated, currently the MiniMax-H3 family). The W12
+        probe layer decides actual backend availability; fp4/fp6/mxfp4/mxfp6 stay
+        unavailable on NPU and the loader falls back to unquantized weights.
+        CUDA/ROCm/CPU value domains unchanged.
         """
         from xfuser.envs import _is_npu
 
@@ -749,11 +749,7 @@ class xFuserArgs:
 
         if not _is_npu():
             return
-        if (
-            self.use_ssta_sparse_text_to_image
-            or self.use_sparseattn_head_balance
-            or self.use_spargeattn_head_balance
-        ):
+        if self.use_ssta_sparse_text_to_image or self.use_sparseattn_head_balance or self.use_spargeattn_head_balance:
             raise ValueError(
                 "Sparse-attention options (--use_ssta_sparse_text_to_image, "
                 "--use_sparseattn_head_balance) are not enabled on NPU (C14): the "
