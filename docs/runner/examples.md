@@ -165,8 +165,10 @@ ASCEND_RT_VISIBLE_DEVICES=0 HF_HUB_OFFLINE=1 \
     --output_directory /tmp/xdit_ascend
 ```
 
-NPU-specific value-domain restrictions apply: `--gemm_quantization` accepts only
-`fp8`, `--cache_method` rejects `pipefusion`, and `--ulysses_a2a sdma`,
+NPU-specific value-domain restrictions apply: `--gemm_quantization` accepts
+`fp8` (host-quantized block-scale reference path) and `int8`
+(`torch_npu.npu_quant_matmul`, MiniMax-H3 family) but rejects `fp4`, `fp6`, and
+`a6w4`; `--cache_method` rejects `pipefusion`, and `--ulysses_a2a sdma`,
 `--use_onediff`, `--use_ssta_sparse_text_to_image`, and
 `--use_sparseattn_head_balance` are rejected. See
 [communication](communication.md) and [quantization](quantization.md) for details.
