@@ -76,7 +76,10 @@ def place_pipeline_components(loader) -> None:
         _convert_int8_on_device(loader, local_rank)
 
     if not offload_requested:
-        deferred = model._deferred_device_components()
+        # Optional runner hook (default empty): models that do not define it (e.g. a
+        # test double or a runner without deferred components) get the whole-pipeline
+        # move exactly as before. Production runners inherit the () default.
+        deferred = getattr(model, "_deferred_device_components", lambda: ())()
         if deferred:
             # A model keeps some components on the host during load (e.g. a video VAE that
             # is only needed at decode time and would not fit beside the load-time resident

@@ -861,8 +861,10 @@ class xFuserMiniMaxH3Model(MiniMaxH3TextEncoderMixin, xFuserModel):
         # encoder and the multi-rank comm state already fill a 910B3 card (measured:
         # transformer int8 ~40G + text encoder ~16.5G at TP4 ~= 59.4 GiB after placement).
         # The VAEs are only consumed at decode time, so keep them on the host during
-        # placement and move them lazily just before the first decode.
-        if _is_npu() and (self.config.text_encoder_tp_degree or 1) > 1:
+        # placement and move them lazily just before the first decode. Guard config
+        # for object.__new__-built test doubles that have no config.
+        config = getattr(self, "config", None)
+        if _is_npu() and config is not None and (config.text_encoder_tp_degree or 1) > 1:
             return ("vae", "audio_vae")
         return ()
 
