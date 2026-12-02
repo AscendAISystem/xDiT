@@ -28,13 +28,13 @@ def _mxfp6_gemm(
     in_features: int,
 ) -> torch.Tensor:
     if input_2d.device.type == "npu":
-        # AITER MXFP6 (a6w6) is ROCm/CUDA-only; the npu_transpose_quant_batchmatmul
-        # hookup for MXFP6 packed layout awaits the R06/C04 decision. Conservative
-        # NPU default: refuse explicitly (loader should fall back to unquantized via
-        # the W12 probe). GPU/ROCm path below is untouched.
+        # AITER MXFP6 (a6w6) is ROCm/CUDA-only; there is no validated NPU hookup for
+        # the MXFP6 packed layout. Conservative NPU default: refuse explicitly (the
+        # loader falls back to unquantized when its backend probe reports MXFP6 off).
+        # GPU/ROCm path below is untouched.
         raise NotImplementedError(
-            "MXFP6 GEMM is not enabled on NPU: AITER MXFP6 is ROCm-only and the "
-            "npu_transpose_quant_batchmatmul hookup awaits the R06/C04 decision. "
+            "MXFP6 GEMM is not enabled on NPU: AITER MXFP6 is ROCm-only and there is "
+            "no validated NPU hookup for the packed layout. "
             "Use --gemm_quantization none (unquantized loader) on NPU."
         )
     activation_packed, activation_scale = quant_mxfp6_gemm(input_2d)

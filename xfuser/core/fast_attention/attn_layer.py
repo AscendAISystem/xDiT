@@ -177,12 +177,12 @@ class xFuserFastAttention:
                 from xfuser.envs import _is_npu
 
                 if _is_npu() and flash_attn is None:
-                    # R14/C11 NPU-only fallback: DiTFastAttn's inner flash_attn is
+                    # NPU-only fallback: DiTFastAttn's inner flash_attn is
                     # CUDA-only.  On NPU run the standard attention path
                     # (F.scaled_dot_product_attention) so `--use_fast_attn` stays
                     # correct instead of asserting.  The window compression benefit
                     # is lost; the output is the exact standard attention
-                    # (conservative default while the FIA decision is pending).
+                    # (conservative default).
                     # Gated on is_npu so a CUDA/ROCm host without flash_attn keeps
                     # the original `flash_attn is not None` assertion below (GPU
                     # semantics byte-for-byte unchanged). CUDA/ROCm flash_attn

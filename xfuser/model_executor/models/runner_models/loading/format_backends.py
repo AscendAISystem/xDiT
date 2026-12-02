@@ -401,7 +401,7 @@ def probe_format_backend_capabilities(
     from xfuser.envs import _is_npu
 
     if _is_npu():
-        # R12/R06/C04 NPU probe branch: INT8 w8a8 via torch_npu.npu_quant_matmul is
+        # NPU probe branch: INT8 w8a8 via torch_npu.npu_quant_matmul is
         # a hardware capability of the NPU host, so aiter_int8=True here (the
         # AITER/ROCm 4-wave shape gate is skipped on NPU). Which models may use it is
         # a model-policy decision enforced in QuantizationBackends.format_capabilities

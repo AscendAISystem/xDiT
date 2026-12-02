@@ -249,12 +249,12 @@ def aiter_vsa_attention(
     from xfuser.envs import _is_npu
 
     if _is_npu():
-        # R04/C14 conservative default: AITER's CK-Tile VSA op is ROCm/CUDA-only and
+        # Conservative NPU default: AITER's CK-Tile VSA op is ROCm/CUDA-only and
         # the NPU sparse-semantics alignment (npu_sparse_flash_attention lightning
-        # indexer vs VSA scheduling) is pending. Refuse explicitly instead of the
-        # cryptic aiter ModuleNotFoundError. GPU/ROCm path below is untouched.
+        # indexer vs VSA scheduling) is not available. Refuse explicitly instead of
+        # the cryptic aiter ModuleNotFoundError. GPU/ROCm path below is untouched.
         raise RuntimeError(
-            "AITER VSA sparse attention is not enabled on NPU (R04/C14 pending): "
+            "AITER VSA sparse attention is not enabled on NPU: "
             "the aiter CK-Tile VSA op is ROCm/CUDA-only. Use a dense attention "
             "backend on NPU."
         )

@@ -350,12 +350,12 @@ def compute_sparge_block_mask(
     from xfuser.envs import _is_npu
 
     if _is_npu():
-        # C14/R04 conservative default: Sparge block-map Triton kernels are
-        # ROCm/CUDA-only and the sparse-semantics alignment is pending. Refuse
+        # Conservative NPU default: Sparge block-map Triton kernels are
+        # ROCm/CUDA-only and the sparse-semantics alignment is not available. Refuse
         # explicitly so a misconfigured run fails clearly instead of crashing in
         # the Triton kernel. GPU/ROCm path below is untouched.
         raise RuntimeError(
-            "Sparge attention is not enabled on NPU (C14/R04 pending): the "
+            "Sparge attention is not enabled on NPU: the "
             "block-map Triton kernels are ROCm/CUDA-only. Use a dense attention "
             "backend on NPU."
         )

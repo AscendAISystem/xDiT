@@ -1082,10 +1082,10 @@ class xFuserModel(abc.ABC):
         rather than a wrapper because pre-hooks run before the compiled forward is entered.
         """
         if _is_npu():
-            # A17/C15 pending: the NPU Graph capture chain (Inductor + this step
-            # boundary marker) has not been measured on NPU. Keep the marker off
-            # on NPU (conservative default) so no unverified CUDA-graph replay is
-            # requested; the user must decide before enabling it.
+            # NPU: the Graph capture chain (Inductor + this step boundary marker)
+            # has not been measured on NPU. Keep the marker off on NPU (conservative
+            # default) so no unverified CUDA-graph replay is requested; the user must
+            # decide before enabling it.
             return
         if getattr(component, "_xfuser_marks_cudagraph_steps", False):
             return

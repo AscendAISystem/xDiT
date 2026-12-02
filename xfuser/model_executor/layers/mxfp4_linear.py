@@ -18,13 +18,13 @@ def _mxfp4_gemm(
     a: torch.Tensor, w_quant: torch.Tensor, w_scale: torch.Tensor, bias: Optional[torch.Tensor] = None
 ) -> torch.Tensor:
     if a.device.type == "npu":
-        # AITER MXFP4 (a4w4) is ROCm/CUDA-only; the npu_transpose_quant_batchmatmul
-        # hookup for MXFP4 packed layout awaits the R06/C04 decision. Conservative
-        # NPU default: refuse explicitly (loader should fall back to unquantized via
-        # the W12 probe). GPU/ROCm path below is untouched.
+        # AITER MXFP4 (a4w4) is ROCm/CUDA-only; there is no validated NPU hookup for
+        # the MXFP4 packed layout. Conservative NPU default: refuse explicitly (the
+        # loader falls back to unquantized when its backend probe reports MXFP4 off).
+        # GPU/ROCm path below is untouched.
         raise NotImplementedError(
-            "MXFP4 GEMM is not enabled on NPU: AITER MXFP4 is ROCm-only and the "
-            "npu_transpose_quant_batchmatmul hookup awaits the R06/C04 decision. "
+            "MXFP4 GEMM is not enabled on NPU: AITER MXFP4 is ROCm-only and there is "
+            "no validated NPU hookup for the packed layout. "
             "Use --gemm_quantization none (unquantized loader) on NPU."
         )
     quant_func = aiter.get_hip_quant(aiter.QuantType.per_1x32)

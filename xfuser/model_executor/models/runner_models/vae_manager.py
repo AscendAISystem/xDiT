@@ -308,11 +308,11 @@ class VAEManager:
         if getattr(vae, "_xfuser_decode_channels_last", False):
             return
         if _is_npu():
-            # C10: torch_npu does not support the channels_last / channels_last_3d
+            # torch_npu does not support the channels_last / channels_last_3d
             # memory format (only contiguous_format / preserve_format are accepted;
             # a conversion raises RuntimeError on NPU). Keep VAE weights and decode
-            # inputs contiguous on NPU -- the scheme's R28 "contiguous() 承接"
-            # equivalent fallback. GPU/ROCm paths are unchanged.
+            # inputs contiguous on NPU as the equivalent fallback. GPU/ROCm paths
+            # are unchanged.
             log("channels_last VAE memory format is not supported on NPU; keeping contiguous", debug=True)
             return
         convert_model_convs_to_channels_last(vae)

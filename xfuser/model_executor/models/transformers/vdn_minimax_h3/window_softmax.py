@@ -331,15 +331,15 @@ def set_window_backend(name: str) -> None:
     backend = name.lower()
     if backend == "ck":
         backend = "aiter_ck"
-    # C12 NPU guard: the AITER varlen kernels (aiter / aiter_ck / aiter_fp8) are
-    # CUDA/ROCm-only; on NPU the window softmax attention runs through
+    # NPU guard (_is_npu() below): the AITER varlen kernels (aiter / aiter_ck /
+    # aiter_fp8) are CUDA/ROCm-only; on NPU the window softmax attention runs
     # F.scaled_dot_product_attention (sdpa).  Narrowing here keeps the runner
     # correct even if a CUDA-oriented backend name is derived/forced on NPU.
     from xfuser.envs import _is_npu
 
     if _is_npu() and backend != "sdpa":
         logger.warning(
-            "VDN window backend %r is not available on NPU (C12); using 'sdpa' (F.scaled_dot_product_attention).",
+            "VDN window backend %r is not available on NPU; using 'sdpa' (F.scaled_dot_product_attention).",
             backend,
         )
         backend = "sdpa"

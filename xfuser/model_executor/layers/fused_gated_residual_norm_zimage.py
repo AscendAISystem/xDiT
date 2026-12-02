@@ -214,7 +214,7 @@ def fused_gated_residual_norm(
 
     if not _HAS_TRITON:
         return _ref()
-    # R16 NPU guard: the fused kernel is a Triton (CUDA/ROCm) kernel.  Under
+    # NPU guard: the fused kernel is a Triton (CUDA/ROCm) kernel.  Under
     # transfer_to_npu ``Tensor.is_cuda`` is aliased to True on NPU, so the
     # device *type* check is the authoritative one -- a bare is_cuda check
     # would launch the Triton kernel on Ascend whenever triton is installed.
