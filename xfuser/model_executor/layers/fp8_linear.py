@@ -98,6 +98,9 @@ def quantize_weight_to_fp8_blockscale_plain(
 
 _FP8_NPU_DEQUANT_CACHE: dict = {}
 _FP8_NPU_DEQUANT_CACHE_MAX = 1024
+# Cap the transient fp32 upcast of one dequantized weight to this many bytes by
+# chunking the N dimension of the NPU reference GEMM (see _fp8_blockscale_gemm_npu).
+_FP8_NPU_DEQUANT_CHUNK_BYTES = 1 << 30  # 1 GiB
 
 
 def clear_fp8_npu_dequant_cache() -> None:
@@ -130,12 +133,14 @@ def _fp8_blockscale_gemm_npu(
     910B3 cannot cast float8_e4m3fn on-device (the aclnn fp8 copy is unsupported
     in this torch_npu/CANN build), so the block dequantization runs on the host
     and the fp32 result is transferred to the NPU for the matmul. The dequantized
-    weight is cached in fp16 (same footprint as fp8, so peak device memory is
-    unchanged) so repeated per-step calls only move the layer to the device
-    instead of re-dequantizing on every forward. This is a correctness-preserving
-    reference path (identical math to the GPU kernel modulo dtype rounding),
-    kept as the conservative NPU default until the R06/C04 decision enables the
-    real ``torch_npu.npu_quant_matmul`` (w8a8) hookup. Never reached on GPU/CPU.
+    weight is cached in fp16 (same footprint as fp8) so repeated per-step calls
+    only move the layer to the device instead of re-dequantizing on every forward.
+    The matmul is chunked over N so the transient fp32 upcast of the weight stays
+    bounded on the device (a whole-layer fp32 upcast can OOM a 64G card on the
+    largest layers). This is a correctness-preserving reference path (identical
+    math to the GPU kernel modulo dtype rounding), kept as the conservative NPU
+    default until a native ``torch_npu.npu_quant_matmul`` (w8a8) hookup is wired
+    in. Never reached on GPU/CPU.
     """
     n_, k_ = w_fp8.shape
     n_blocks = (n_ + _FP8_BLOCK - 1) // _FP8_BLOCK
@@ -162,12 +167,25 @@ def _fp8_blockscale_gemm_npu(
         )[:n_, :k_]
         w_deq16 = w_deq.to(torch.float16).contiguous()
         if len(_FP8_NPU_DEQUANT_CACHE) >= _FP8_NPU_DEQUANT_CACHE_MAX:
-            _FP8_NPU_DEQUANT_CACHE.clear()
+            # FIFO: drop the oldest inserted entry instead of clearing the whole
+            # cache, so a large model keeps its hot layers resident.
+            _FP8_NPU_DEQUANT_CACHE.pop(next(iter(_FP8_NPU_DEQUANT_CACHE)))
         _FP8_NPU_DEQUANT_CACHE[cache_key] = w_deq16
-    out = torch.matmul(
-        x.to(torch.float32),
-        w_deq16.to(device=x.device, dtype=torch.float32).transpose(0, 1),
-    )
+    x32 = x.to(torch.float32)
+    # Chunk over the output (N) dimension so the fp32 upcast of the dequantized
+    # weight stays bounded on the device (this branch runs when x.device.type is
+    # "npu"). Chunking over N is mathematically identical: each output element's
+    # K-reduction is unchanged.
+    chunk = max(1, _FP8_NPU_DEQUANT_CHUNK_BYTES // max(1, k_ * 4))
+    if n_ <= chunk:
+        out = torch.matmul(x32, w_deq16.to(device=x.device, dtype=torch.float32).transpose(0, 1))
+    else:
+        parts = []
+        for start in range(0, n_, chunk):
+            end = min(start + chunk, n_)
+            w32 = w_deq16[start:end].to(device=x.device, dtype=torch.float32).transpose(0, 1)
+            parts.append(torch.matmul(x32, w32))
+        out = torch.cat(parts, dim=-1)
     return out.to(torch.bfloat16)
 
 
@@ -213,12 +231,12 @@ def _fp8_blockscale_gemm_preshuffle(
     if x.device.type == "npu":
         # Preshuffle layout is AITER-specific (shuffle_weight fragment order); the
         # NPU reference branch cannot dequant it without aiter. Conservative default:
-        # refuse explicitly on NPU (R06/C04 pending). Unreachable in practice because
-        # preshuffle requires AITER's shuffle_weight at load time.
+        # refuse explicitly on NPU. Unreachable in practice because preshuffle
+        # requires AITER's shuffle_weight at load time.
         raise NotImplementedError(
             "FP8 blockscale preshuffle GEMM is not enabled on NPU: the preshuffle "
-            "layout is AITER/ROCm-only and the npu_quant_matmul hookup awaits the "
-            "R06/C04 decision. Use the plain (non-preshuffle) path or --gemm_quantization none."
+            "layout is AITER/ROCm-only with no NPU dequant path. Use the plain "
+            "(non-preshuffle) path or --gemm_quantization none."
         )
     K = x.shape[1]
     if K < k_padded:
