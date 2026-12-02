@@ -206,14 +206,13 @@ def _probe_torchao_fp8_accelerator(
     from xfuser.envs import _is_npu
 
     if _is_npu():
-        # R12 conservative default: TorchAO FP8 kernels are CUDA/HIP-only; the NPU
-        # quantized-GEMM hookup (npu_quant_matmul) awaits the R06/C04 decision, so
-        # report unavailable with an explicit NPU reason (loader falls back to
-        # unquantized). CUDA/ROCm probing below is untouched.
+        # Conservative NPU default: TorchAO FP8 kernels are CUDA/HIP-only, so report
+        # unavailable with an explicit NPU reason (loader falls back to unquantized).
+        # CUDA/ROCm probing below is untouched.
         return (
             False,
-            "TorchAO FP8 requires CUDA or HIP/ROCm; quantized GEMM on NPU awaits "
-            "the R06/C04/R12 decision (loader falls back to unquantized weights)",
+            "TorchAO FP8 requires CUDA or HIP/ROCm; quantized GEMM on NPU falls "
+            "back to unquantized weights",
         )
     if cuda_probe is None or hip_probe is None:
         from xfuser.envs import _is_cuda, _is_hip
@@ -258,17 +257,15 @@ def probe_fp8_backend_capabilities(
     from xfuser.envs import _is_npu
 
     if _is_npu():
-        # R06/C04/R12 decision (20261125): NPU enables the FP8 block-scale
-        # reference path. `aiter_block_scale=True` makes the loader select
-        # AiterFp8BackendAdapter (converts_before_device_move=True, so weights are
-        # quantized on the host before the device move) instead of falling back to
-        # unquantized bf16, and xFuserFP8BlockScaleLinear runs the
-        # correctness-preserving reference GEMM (_fp8_blockscale_gemm_npu) on NPU.
-        # AITER's runtime is ROCm-only, so the streaming/TorchAO capabilities stay
-        # disabled. CUDA/ROCm probing below untouched.
-        npu_reason = (
-            "AITER runtime is ROCm-only; NPU uses the block-scale reference GEMM path (R06/C04/R12 decision 20261125)"
-        )
+        # NPU enables the FP8 block-scale reference path. `aiter_block_scale=True`
+        # makes the loader select AiterFp8BackendAdapter
+        # (converts_before_device_move=True, so weights are quantized on the host
+        # before the device move) instead of falling back to unquantized bf16, and
+        # xFuserFP8BlockScaleLinear runs the correctness-preserving reference GEMM
+        # (_fp8_blockscale_gemm_npu) on NPU. AITER's runtime is ROCm-only, so the
+        # streaming/TorchAO capabilities stay disabled. CUDA/ROCm probing below
+        # untouched.
+        npu_reason = "AITER runtime is ROCm-only; NPU uses the block-scale reference GEMM path"
         return Fp8BackendCapabilities(
             aiter_block_scale=True,
             aiter_transformers_streaming=False,
@@ -568,7 +565,9 @@ def select_fp8_backend(contract, *, capabilities: Fp8BackendCapabilities):
         return AiterFp8BackendAdapter(
             backend=contract.selected_backend,
             format_=contract.requested_format,
-            native_transformer_streaming=True,
+            # Derived from the probe, not hardcoded: on NPU the AITER runtime is
+            # ROCm-only and the streaming capability is probed False.
+            native_transformer_streaming=(capabilities.aiter_transformers_streaming),
             native_text_encoder_streaming=(capabilities.aiter_transformers_streaming),
             text_encoder_unavailable_reason=(capabilities.aiter_transformers_reason),
         )
@@ -577,16 +576,17 @@ def select_fp8_backend(contract, *, capabilities: Fp8BackendCapabilities):
             from xfuser.envs import _is_npu
 
             if _is_npu() and capabilities.aiter_block_scale:
-                # R06/C04/R12 decision (20261125): TorchAO FP8 kernels are
-                # CUDA/HIP-only, so platform routing sends an fp8 request to the
-                # TorchAO contract on NPU (the AITER runtime is not active there).
-                # The block-scale adapter is the enabled NPU path (host-side
-                # quantization + the reference GEMM), so serve that contract with
-                # it. CUDA/ROCm selection is unchanged.
+                # TorchAO FP8 kernels are CUDA/HIP-only, so platform routing sends an
+                # fp8 request to the TorchAO contract on NPU (the _is_npu() routing
+                # above). The block-scale adapter is the enabled NPU path
+                # (host-side quantization + the reference GEMM), so serve that
+                # contract with it. CUDA/ROCm selection is unchanged.
                 return AiterFp8BackendAdapter(
                     backend=contract.selected_backend.__class__.AITER,
                     format_=contract.requested_format,
-                    native_transformer_streaming=True,
+                    # Derived from the probe (False on NPU): the AITER runtime is
+                    # ROCm-only and native diffusers streaming is not available.
+                    native_transformer_streaming=(capabilities.aiter_transformers_streaming),
                     native_text_encoder_streaming=(capabilities.aiter_transformers_streaming),
                     text_encoder_unavailable_reason=(capabilities.aiter_transformers_reason),
                 )
