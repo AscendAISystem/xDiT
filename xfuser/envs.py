@@ -19,13 +19,14 @@ import torch
 # Opt-out: on a host that has both CUDA cards and torch_npu, this auto-migration
 # would silently prefer NPU. Set XDIT_NPU_AUTOMIGRATION=0 to keep the original
 # CUDA semantics regardless of torch_npu.
-_auto_migrate = os.environ.get("XDIT_NPU_AUTOMIGRATION", "1") != "0"
 try:
+    _auto_migrate = os.environ.get("XDIT_NPU_AUTOMIGRATION", "1") != "0"
     _NPU_AVAILABLE = _auto_migrate and hasattr(torch, "npu") and torch.npu.is_available()
 except Exception:
     # torch_npu registered but CANN/ACL init failed (e.g. version mismatch,
     # no driver): treat as no NPU so `import xfuser.envs` never crashes on a
     # CUDA/CPU host. The GPU/CPU code path stays byte-for-byte unchanged.
+    _auto_migrate = True
     _NPU_AVAILABLE = False
 if _NPU_AVAILABLE:
     try:
