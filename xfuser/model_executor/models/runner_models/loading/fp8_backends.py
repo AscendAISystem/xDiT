@@ -211,8 +211,7 @@ def _probe_torchao_fp8_accelerator(
         # CUDA/ROCm probing below is untouched.
         return (
             False,
-            "TorchAO FP8 requires CUDA or HIP/ROCm; quantized GEMM on NPU falls "
-            "back to unquantized weights",
+            "TorchAO FP8 requires CUDA or HIP/ROCm; quantized GEMM on NPU falls back to unquantized weights",
         )
     if cuda_probe is None or hip_probe is None:
         from xfuser.envs import _is_cuda, _is_hip

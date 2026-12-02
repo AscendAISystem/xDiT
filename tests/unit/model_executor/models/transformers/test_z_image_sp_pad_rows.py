@@ -33,7 +33,10 @@ from xfuser.model_executor.models.transformers import transformers_utils  # noqa
 
 
 @torch.no_grad()
-@pytest.mark.skipif(_npu_host(), reason="torch_npu is installed so diffusers routes RMSNorm to npu_rms_norm; a CPU-tensor run fails on an NPU host")
+@pytest.mark.skipif(
+    _npu_host(),
+    reason="torch_npu is installed so diffusers routes RMSNorm to npu_rms_norm; a CPU-tensor run fails on an NPU host",
+)
 def test_all_three_stages_publish_their_own_lengths_and_clear_each_blocks_pad_rows(monkeypatch):
     model = z_image.xFuserZImageTransformer2DWrapper(
         in_channels=2,

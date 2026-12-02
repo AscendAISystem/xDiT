@@ -28,7 +28,6 @@ def _npu_host() -> bool:
         return False
 
 
-
 @pytest.mark.parametrize(
     ("heads", "groups", "sizes"),
     [

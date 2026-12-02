@@ -26,7 +26,6 @@ def _npu_host() -> bool:
         return False
 
 
-
 def _build(model_name="Wan2.1-T2V-1.3B", **config):
     from xfuser import xFuserArgs
     from xfuser.model_executor.models.runner_models.base_model import MODEL_REGISTRY
