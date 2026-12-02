@@ -488,7 +488,7 @@ class xFuserArgs:
         if self.pipefusion_parallel_degree > 1 and self.cache_method is not None and self.cache_method != "pipefusion":
             raise ValueError(f"PipeFusion step caching requires --cache_method pipefusion; got {self.cache_method!r}.")
         if self.cache_method == "pipefusion":
-            # C16 value-domain: PipeFusion is pinned to pipeline_parallel_degree==1
+            # NPU value-domain: PipeFusion is pinned to pipeline_parallel_degree==1
             # on NPU (parallel_state NPU hard constraint), so its step cache cannot
             # run there. The NPU cache support set is teacache/fbcache/dbcache.
             from xfuser.envs import _is_npu
@@ -503,9 +503,9 @@ class xFuserArgs:
                 raise ValueError("--cache_method pipefusion requires --pipefusion_parallel_degree greater than 1.")
 
     def _validate_compile_flags(self) -> None:
-        # C08 value-domain: onediff compiles with nexfort (O3), which has no NPU
+        # NPU value-domain: onediff compiles with nexfort (O3), which has no NPU
         # backend. NPU must not opt in; use --use_torch_compile instead (its own
-        # NPU support is pending the A27/C07 decision, kept opt-in).
+        # NPU support is kept opt-in).
         if self.use_onediff:
             from xfuser.envs import _is_npu
 
@@ -517,7 +517,7 @@ class xFuserArgs:
     def _validate_ulysses_a2a(self) -> None:
         if self.ulysses_a2a not in ("default", "sdma"):
             raise ValueError(f"--ulysses_a2a must be default or sdma; got {self.ulysses_a2a!r}")
-        # C03 value-domain: SDMA copy-engine transport is ROCm-only; NPU must not
+        # NPU value-domain: SDMA copy-engine transport is ROCm-only; NPU must not
         # opt in (it would crash in the HIP transport). NPU default stays on the
         # process group's collective (hccl A2A).
         from xfuser.envs import _is_npu
@@ -551,6 +551,16 @@ class xFuserArgs:
         self.attention_a2a_output = config.output
         if not config.enabled:
             return
+        # Attention A2A uses the AITER CUDA/ROCm transport (quantized sidestream
+        # interleave + fused collectives); it is not enabled on NPU. Reject it
+        # explicitly here so the resolution below never needs to map an NPU backend.
+        from xfuser.envs import _is_npu
+
+        if _is_npu():
+            raise ValueError(
+                "--attention_a2a is not enabled on NPU: Attention A2A uses the "
+                "AITER CUDA/ROCm quantized-sidestream transport."
+            )
         if self.use_hybrid_attn_schedule:
             if not config.is_auto:
                 raise ValueError(
@@ -714,13 +724,13 @@ class xFuserArgs:
 
     @staticmethod
     def _npu_quantization_value_domain(spec) -> None:
-        """C04 value-domain narrowing for ``--gemm_quantization`` on NPU.
+        """NPU value-domain narrowing for ``--gemm_quantization``.
 
         a6w4 is refused on NPU (A6W4 requires the AITER mixed-MXFP ASM backend on
         ROCm gfx950; there is no validated NPU counterpart). fp8 and int8 are
         enabled on NPU: fp8 through the host-quantized block-scale reference path,
         int8 through npu_quant_matmul for models validated on NPU
-        (settings.int8_npu_validated, currently the MiniMax-H3 family). The W12
+        (settings.int8_npu_validated, currently the MiniMax-H3 family). The backend
         probe layer decides actual backend availability; fp4/fp6/mxfp4/mxfp6 stay
         unavailable on NPU and the loader falls back to unquantized weights.
         CUDA/ROCm/CPU value domains unchanged.
@@ -729,21 +739,21 @@ class xFuserArgs:
 
         if _is_npu() and "a6w4" in spec.formats:
             raise ValueError(
-                "--gemm_quantization a6w4 is not enabled on NPU (C04): A6W4 requires "
-                "the AITER mixed-MXFP ASM backend on ROCm gfx950; the NPU quantized-GEMM "
-                "format set awaits the R06/C04 decision."
+                "--gemm_quantization a6w4 is not enabled on NPU: A6W4 requires "
+                "the AITER mixed-MXFP ASM backend on ROCm gfx950, which has no "
+                "validated NPU counterpart."
             )
 
     def _npu_sparse_attention_value_domain(self) -> None:
-        """C14 value-domain narrowing for sparse-attention options on NPU.
+        """NPU value-domain narrowing for sparse-attention options.
 
-        Conservative default while the R04 decision is pending: the Sparge / VSA /
-        SSTA sparse kernels are Triton/AITER ROCm-CUDA-only and their semantics
-        (npu_sparse_flash_attention lightning indexer vs VSA scheduling) have not
-        been aligned on NPU, so the explicitly-requested sparse options are refused
-        on NPU. Default-True tuning options (spargeattn_reorder_sequence /
-        use_spargeattn_static_block_mask) are not requests to enable sparsity and
-        stay accepted (inert without a sparse backend). CUDA/ROCm/CPU unchanged.
+        Conservative default: the Sparge / VSA / SSTA sparse kernels are
+        Triton/AITER ROCm-CUDA-only and their semantics (npu_sparse_flash_attention
+        lightning indexer vs VSA scheduling) have not been aligned on NPU, so the
+        explicitly-requested sparse options are refused on NPU. Default-True tuning
+        options (spargeattn_reorder_sequence / use_spargeattn_static_block_mask) are
+        not requests to enable sparsity and stay accepted (inert without a sparse
+        backend). CUDA/ROCm/CPU unchanged.
         """
         from xfuser.envs import _is_npu
 
@@ -752,13 +762,13 @@ class xFuserArgs:
         if self.use_ssta_sparse_text_to_image or self.use_sparseattn_head_balance or self.use_spargeattn_head_balance:
             raise ValueError(
                 "Sparse-attention options (--use_ssta_sparse_text_to_image, "
-                "--use_sparseattn_head_balance) are not enabled on NPU (C14): the "
+                "--use_sparseattn_head_balance) are not enabled on NPU: the "
                 "Sparge/VSA/SSTA kernels are ROCm/CUDA-only and the sparse-semantics "
-                "alignment awaits the R04 decision."
+                "alignment is not available on NPU."
             )
 
     def _npu_vdn_window_backend_value_domain(self) -> None:
-        """C12 value-domain narrowing for ``--vdn_window_backend`` on NPU.
+        """NPU value-domain narrowing for ``--vdn_window_backend``.
 
         MiniMax-H3 VDN window attention: the ``aiter`` / ``aiter_ck`` /
         ``aiter_fp8`` varlen kernels are AITER (CUDA/ROCm-only) and are not
@@ -773,7 +783,7 @@ class xFuserArgs:
             return
         if self.vdn_window_backend is not None and self.vdn_window_backend.lower() != "sdpa":
             raise ValueError(
-                "--vdn_window_backend must be 'sdpa' on NPU (C12): the aiter / "
+                "--vdn_window_backend must be 'sdpa' on NPU: the aiter / "
                 "aiter_ck / aiter_fp8 varlen kernels are AITER (CUDA/ROCm-only); "
                 "window attention uses F.scaled_dot_product_attention on NPU."
             )

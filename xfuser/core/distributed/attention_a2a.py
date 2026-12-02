@@ -572,6 +572,8 @@ def _input_side_stream(device):
     # Attention A2A is a CUDA/ROCm AITER path; the side stream below reads the vendor
     # native .cuda_stream handle, which an NPU Stream does not have. NPU must not
     # consume it — return no side stream (callers fall back to the default path).
+    # Note: this guard also changes the pre-existing MUSA behaviour, which used to
+    # build a torch.cuda.Stream for musa devices; MUSA now takes the default path too.
     if device.type != "cuda":
         return None
     if device not in _INPUT_SIDE_STREAMS:
@@ -830,13 +832,19 @@ def _submit_input_role(
     # On role 0 this producer is downstream of the preceding block's MHA, so
     # its compute-to-side event also drains the prior packed-buffer consumer
     # before AITER publishes parity reuse.
-    producer_done = torch.cuda.Event()
-    producer_done.record(torch.cuda.current_stream(input.device))
-    side.wait_event(producer_done)
-    # Raw-pointer launchers do not inform the caching allocator about side reads.
-    input.record_stream(side)
-    pending["inputs"].append(input)
-    result = pending["op"].submit_role(role, input, stream=side)
+    if side is not None:
+        producer_done = torch.cuda.Event()
+        producer_done.record(torch.cuda.current_stream(input.device))
+        side.wait_event(producer_done)
+        # Raw-pointer launchers do not inform the caching allocator about side reads.
+        input.record_stream(side)
+        pending["inputs"].append(input)
+        result = pending["op"].submit_role(role, input, stream=side)
+    else:
+        # No fused CUDA side stream (e.g. on NPU): submit on the current stream so
+        # the interleaved producer stays well-defined without a CUDA stream.
+        pending["inputs"].append(input)
+        result = pending["op"].submit_role(role, input)
     if (
         result is None
         or not torch.is_tensor(getattr(result, "payload", None))
