@@ -1,6 +1,7 @@
 import pytest
 
 from xfuser.config.args import xFuserArgs
+from xfuser.envs import _is_npu
 from xfuser.config.attention_a2a import ATTENTION_A2A_PROFILES, AttentionA2AConfig, attention_a2a_profiles_for_arch
 from xfuser.core.attention import registry
 from xfuser.core.attention.backends.aiter_mha_v4.spec import (
@@ -172,6 +173,11 @@ def _output_hop_args(gemm_quantization, **kwargs):
     ("fp8", "fp4", "fp6", "a6w4", "low=fp4,high=fp8", "low=fp4,high=fp6", "low=fp4,high=a6w4"),
 )
 def test_output_hop_accepts_gemm_profiles_with_quantized_projections(gemm_quantization):
+    if _is_npu() and "a6w4" in gemm_quantization:
+        # C04: A6W4 is not enabled on NPU (AITER mixed-MXFP ASM is ROCm gfx950-only),
+        # so the NPU value domain rejects it and the output-hop acceptance does not
+        # apply on NPU. CUDA/ROCm/CPU value domains unchanged.
+        pytest.skip("A6W4 rejected on NPU (C04); output-hop acceptance is a CUDA/ROCm path")
     assert _output_hop_args(gemm_quantization).attention_a2a_output == "mori"
 
 

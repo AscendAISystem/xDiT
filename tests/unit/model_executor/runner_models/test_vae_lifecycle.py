@@ -90,6 +90,7 @@ def test_channels_last_conversion_preserves_decode_output_for_every_stage():
         assert vae.decoded[-1].is_contiguous(memory_format=torch.channels_last)
 
 
+@pytest.mark.skipif(_npu_host(), reason="channels_last VAE memory format is not supported on NPU")
 def test_channels_last_conversion_uses_3d_format_for_5d_latents_on_image_models():
     # Image models such as Qwen-Image and Qwen-Image-2.1 decode 5D [B, C, 1, H, W] latents through a 3D VAE.
     vae = Tiny3DVAE()
