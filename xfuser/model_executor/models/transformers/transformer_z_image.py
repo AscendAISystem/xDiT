@@ -46,7 +46,7 @@ from xfuser.envs import _is_npu
 ADALN_EMBED_DIM = 256
 SEQ_MULTI_OF = 32
 
-# ===== NPU: real-valued (cos, sin) RoPE for the diffusers Z-Image internals (W21) =====
+# ===== NPU: real-valued (cos, sin) RoPE for the diffusers Z-Image internals =====
 #
 # On Ascend, diffusers' complex64 freqs_cis is fragile: ``RopeEmbedder.__call__`` does
 # ``freqs_cis[i][index]`` (aclnnIndex rejects DT_COMPLEX64) and ``apply_rotary_emb`` does
@@ -54,15 +54,12 @@ SEQ_MULTI_OF = 32
 # time* to a real rotate-half implementation when running on NPU, so the model builds and
 # runs on Ascend.  CUDA/ROCm keep the upstream complex implementation untouched -- the
 # patch is installed only when ``_is_npu()`` is true, so the GPU branch is byte-for-byte
-# unchanged (the original callables are captured below and stay reachable).
+# unchanged.
 #
 # ``RopeEmbedder`` now returns real ``[B, D/2, 2]`` (last dim = ``(cos, sin)``) instead of
 # complex64 ``[B, D/2]``; ``apply_rotary_emb`` consumes that with the equivalent real
 # rotate-half ``out = [xr*cos - xi*sin, xr*sin + xi*cos]``, reproducing the complex product
 # ``(xr + i*xi)(cos + i*sin)`` (view_as_real lays [real, imag] adjacently) exactly.
-_ORIG_DZ_ROPE_CALL = _dz.RopeEmbedder.__call__
-_ORIG_DZ_ZSSA_CALL = _dz.ZSingleStreamAttnProcessor.__call__
-_ORIG_FQK_REFERENCE = _fqk._reference
 
 
 def _npu_apply_rotary_emb(x_in: torch.Tensor, freqs_cis: torch.Tensor) -> torch.Tensor:
