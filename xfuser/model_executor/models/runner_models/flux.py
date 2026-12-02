@@ -46,7 +46,6 @@ class xFuserFluxModel(xFuserModel):
         ulysses_degree=True,
         ring_degree=True,
         pipefusion_parallel_degree=True,
-        use_cfg_parallel=True,
         use_fp8_gemms=True,
         use_fp8_text_encoder=True,
         use_parallel_vae=True,
@@ -139,29 +138,13 @@ class xFuserFluxModel(xFuserModel):
 
             transformer = self.loader.load_transformer(xFuserFlux1Transformer2DWrapper)
             te_kwargs, te_quant = self.loader.plan_text_encoders()
-            if self.config.use_cfg_parallel:
-                # CFG parallel splits the unconditional/conditional branches across the
-                # CFG group, so the denoise loop has to feed each rank only its branch and
-                # all-gather the predictions. The plain diffusers FluxPipeline runs true
-                # CFG as two sequential batch-1 passes, which the xFuser transformer
-                # wrapper would try to split across the CFG ranks; use the xFuser wrapper
-                # pipeline instead.
-                pipe = xFuserFluxPipeline.from_pretrained(
-                    pretrained_model_name_or_path=self.settings.model_name,
-                    torch_dtype=torch.bfloat16,
-                    transformer=transformer,
-                    engine_config=self.engine_config,
-                    quantization_config=te_quant,
-                    **te_kwargs,
-                )
-            else:
-                pipe = FluxPipeline.from_pretrained(
-                    pretrained_model_name_or_path=self.settings.model_name,
-                    torch_dtype=torch.bfloat16,
-                    transformer=transformer,
-                    quantization_config=te_quant,
-                    **te_kwargs,
-                )
+            pipe = FluxPipeline.from_pretrained(
+                pretrained_model_name_or_path=self.settings.model_name,
+                torch_dtype=torch.bfloat16,
+                transformer=transformer,
+                quantization_config=te_quant,
+                **te_kwargs,
+            )
 
         if self.config.lora_path:
             pipe.load_lora_weights(self.config.lora_path, weight_name=self.config.lora_weight_name)

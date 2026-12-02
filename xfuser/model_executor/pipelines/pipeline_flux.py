@@ -37,9 +37,6 @@ from xfuser.core.distributed import (
     get_sequence_parallel_world_size,
     get_sequence_parallel_rank,
     get_sp_group,
-    get_cfg_group,
-    get_classifier_free_guidance_world_size,
-    get_classifier_free_guidance_rank,
     is_pipeline_first_stage,
     is_pipeline_last_stage,
     is_dp_last_group,
@@ -110,15 +107,13 @@ class xFuserFluxPipeline(xFuserPipelineBaseWrapper):
         return self._interrupt
 
     @torch.no_grad()
-    @xFuserPipelineBaseWrapper.check_model_parallel_state(cfg_parallel_available=True)
+    @xFuserPipelineBaseWrapper.check_model_parallel_state(cfg_parallel_available=False)
     @xFuserPipelineBaseWrapper.enable_data_parallel
     @xFuserPipelineBaseWrapper.check_to_use_naive_forward
     def __call__(
         self,
         prompt: Union[str, List[str]] = None,
         prompt_2: Optional[Union[str, List[str]]] = None,
-        negative_prompt: Optional[Union[str, List[str]]] = None,
-        negative_prompt_2: Optional[Union[str, List[str]]] = None,
         height: Optional[int] = None,
         width: Optional[int] = None,
         num_inference_steps: int = 28,
@@ -262,36 +257,6 @@ class xFuserFluxPipeline(xFuserPipelineBaseWrapper):
             max_sequence_length=max_sequence_length,
             lora_scale=lora_scale,
         )
-
-        #! ---------------------------------------- ADDED BELOW ----------------------------------------
-        # * CFG parallel: each rank keeps only its branch of the unconditional /
-        #   conditional text embeddings; the merge happens after the denoise loop.
-        if get_classifier_free_guidance_world_size() > 1:
-            if negative_prompt is None:
-                negative_prompt = ""
-            if negative_prompt_2 is None:
-                negative_prompt_2 = negative_prompt
-            (
-                negative_prompt_embeds,
-                negative_pooled_prompt_embeds,
-                negative_text_ids,
-            ) = self.encode_prompt(
-                prompt=negative_prompt,
-                prompt_2=negative_prompt_2,
-                device=device,
-                num_images_per_prompt=num_images_per_prompt,
-                max_sequence_length=max_sequence_length,
-                lora_scale=lora_scale,
-            )
-            prompt_embeds, pooled_prompt_embeds = self._process_cfg_split_batch(
-                negative_prompt_embeds,
-                prompt_embeds,
-                negative_pooled_prompt_embeds,
-                pooled_prompt_embeds,
-            )
-            if get_classifier_free_guidance_rank() == 0:
-                text_ids = negative_text_ids
-        #! ---------------------------------------- ADDED ABOVE ----------------------------------------
 
         # 4. Prepare latent variables
         num_channels_latents = self.transformer.config.in_channels // 4
@@ -677,14 +642,6 @@ class xFuserFluxPipeline(xFuserPipelineBaseWrapper):
             noise_pred, encoder_hidden_states = ret
         else:
             noise_pred, encoder_hidden_states = ret, None
-
-        # classifier free guidance (CFG parallel): each rank computed its own
-        # branch, so gather the sibling branch and combine before the scheduler
-        # step.  Mirrors SD3's _backbone_forward (SD3 line 728-734).
-        if is_pipeline_last_stage() and get_classifier_free_guidance_world_size() == 2:
-            noise_pred_uncond, noise_pred_text = get_cfg_group().all_gather(noise_pred, separate_tensors=True)
-            noise_pred = noise_pred_uncond + self._guidance_scale * (noise_pred_text - noise_pred_uncond)
-
         return noise_pred, encoder_hidden_states
 
     def _scheduler_step(
