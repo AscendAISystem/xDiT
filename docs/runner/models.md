@@ -37,7 +37,7 @@ Text-encoder TP is separate; see the **Text TP** column.
 | [FastVideo/FastVideo-FastH3-8-Step-V2](#model-fastvideo-fastvideo-fasth3-8-step-v2) | ✓ | — | — | — | — | — | ✓ | ✓ | D |
 | [flux-3-image-klein](#model-flux-3-image-klein) | ✓ | ✓ | — | — | ✓ | — | ✓ | — | D |
 | [flux-3-image-klein-base](#model-flux-3-image-klein-base) | ✓ | ✓ | ✓ | — | ✓ | — | ✓ | — | D |
-| [FLUX.1-dev](#model-flux-1-dev) | ✓ | ✓ | — | ✓ | ✓ | — | ✓ | — | D |
+| [FLUX.1-dev](#model-flux-1-dev) | ✓ | ✓ | ✓ | ✓ | ✓ | — | ✓ | — | D |
 | [FLUX.1-Kontext-dev](#model-flux-1-kontext-dev) | ✓ | ✓ | — | — | ✓ | — | ✓ | — | D+E |
 | [FLUX.2-dev](#model-flux-2-dev) | ✓ | ✓ | — | ✓ | ✓ | — | ✓ | — | D+E |
 | [FLUX.2-klein-4B](#model-flux-2-klein-4b) | ✓ | ✓ | — | ✓ | ✓ | — | ✓ | — | D+E |
