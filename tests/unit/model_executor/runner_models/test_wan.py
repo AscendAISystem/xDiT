@@ -16,6 +16,17 @@ def _single_process(monkeypatch):
     monkeypatch.setenv("WORLD_SIZE", "1")
 
 
+def _npu_host() -> bool:
+    """Attention A2A is a CUDA/ROCm-only transport and is rejected on NPU."""
+    try:
+        from xfuser.envs import _is_npu
+
+        return _is_npu()
+    except Exception:
+        return False
+
+
+
 def _build(model_name="Wan2.1-T2V-1.3B", **config):
     from xfuser import xFuserArgs
     from xfuser.model_executor.models.runner_models.base_model import MODEL_REGISTRY
@@ -56,6 +67,7 @@ def test_wan22_t2v_accepts_the_temporal_hybrid_gemm_schedule():
     )
 
 
+@pytest.mark.skipif(_npu_host(), reason="Attention A2A is a CUDA/ROCm-only transport and is rejected on NPU")
 def test_attention_a2a_output_requires_the_runner_capability(monkeypatch):
     from dataclasses import replace
 
@@ -79,6 +91,7 @@ def test_attention_a2a_output_requires_the_runner_capability(monkeypatch):
         _build("Wan2.2-T2V", **config)
 
 
+@pytest.mark.skipif(_npu_host(), reason="Attention A2A is a CUDA/ROCm-only transport and is rejected on NPU")
 @pytest.mark.parametrize("model_name", ["Wan2.2-T2V", "Wan2.1-I2V", "Wan2.2-I2V"])
 def test_attention_a2a_is_enabled_for_validated_wan_runners(model_name):
     _build(
@@ -89,6 +102,7 @@ def test_attention_a2a_is_enabled_for_validated_wan_runners(model_name):
     )
 
 
+@pytest.mark.skipif(_npu_host(), reason="Attention A2A is a CUDA/ROCm-only transport and is rejected on NPU")
 @pytest.mark.parametrize("model_name", ["Wan2.2-T2V", "Wan2.1-I2V", "Wan2.2-I2V"])
 def test_attention_a2a_output_is_enabled_for_validated_wan_runners(model_name):
     _build(
@@ -101,6 +115,7 @@ def test_attention_a2a_output_is_enabled_for_validated_wan_runners(model_name):
     )
 
 
+@pytest.mark.skipif(_npu_host(), reason="Attention A2A is a CUDA/ROCm-only transport and is rejected on NPU")
 def test_attention_a2a_is_rejected_for_unvalidated_wan_runners():
     with pytest.raises(ValueError, match="does not support --attention_a2a"):
         _build(

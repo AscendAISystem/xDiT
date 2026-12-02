@@ -18,6 +18,17 @@ from xfuser.core.distributed.sdma.ulysses import (
 from xfuser.model_executor.layers import usp_sdma
 
 
+def _npu_host() -> bool:
+    """Attention A2A is a CUDA/ROCm-only transport and is rejected on NPU."""
+    try:
+        from xfuser.envs import _is_npu
+
+        return _is_npu()
+    except Exception:
+        return False
+
+
+
 @pytest.mark.parametrize(
     ("heads", "groups", "sizes"),
     [
@@ -198,6 +209,7 @@ def test_sdma_tuning_options_need_the_sdma_transport(option):
         xFuserArgs(model="test", ulysses_degree=8, **option)
 
 
+@pytest.mark.skipif(_npu_host(), reason="Attention A2A is a CUDA/ROCm-only transport and is rejected on NPU")
 def test_attention_a2a_and_the_sdma_transport_exclude_each_other():
     from xfuser.config.args import xFuserArgs
 
