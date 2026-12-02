@@ -788,11 +788,11 @@ class xFuserMiniMaxH3Model(MiniMaxH3TextEncoderMixin, xFuserModel):
         fp4_gemm_module_list=["transformer.transformer_blocks"],
         int8_gemm_module_list=["transformer.transformer_blocks"],
         int8_gemm_include_suffixes=("attn.to_qkv", "ff.net.0.proj"),
-        # F23 (W27): family-level NPU int8 (npu_quant_matmul) declaration. The whole
+        # Family-level NPU int8 (npu_quant_matmul) declaration. The whole
         # MiniMax-H3 transformer-block family (base + FastH3/Dense/V2/Turbo/VDN, via
         # deepcopy inheritance) shares the same int8 layer coverage; VDN-H3 is the
-        # E2E-validated representative (V23) and the base-path registration was
-        # validated by L12_4_W27. Ref2VA overrides this off (separate transformer_ref
+        # E2E-validated representative and the base-path registration was validated
+        # by the L12 unit test. Ref2VA overrides this off (separate transformer_ref
         # pipeline, no int8_gemm_module_list). Models outside the family (e.g. Wan)
         # keep the flag off so their ROCm AITER-INT8 intent is never routed to an
         # untested NPU path.
@@ -827,7 +827,7 @@ class xFuserMiniMaxH3Model(MiniMaxH3TextEncoderMixin, xFuserModel):
         fully_shard_degree=True,
         use_fp8_gemms=True,
         use_fp4_gemms=True,
-        # F23 (W27): NPU int8 w8a8 via npu_quant_matmul. Both flags are required — the
+        # NPU int8 w8a8 via npu_quant_matmul. Both flags are required — the
         # load contract needs (INT8, AITER) for the NPU backend and the config
         # validation gates on use_int8_gemms (base_model._validate_config). Gated on
         # _is_npu(): this int8 path is a validated NPU PoC only, so GPU/ROCm must not
@@ -879,6 +879,31 @@ class xFuserMiniMaxH3Model(MiniMaxH3TextEncoderMixin, xFuserModel):
             component = getattr(self.pipe, name, None)
             if component is not None:
                 component.to(torch.device(f"npu:{get_world_group().local_rank}"))
+
+    def _restore_deferred_steady_state(self) -> None:
+        """Swap the deferred components back to the pre-decode placement.
+
+        ``_decode_onload`` leaves the transformer on the host and the deferred VAEs
+        on the device (it offloads the former to make room for the latter). A second
+        denoise would then run the transformer on CPU and fail a device mismatch, so
+        before each run swap them back: offload the VAEs first (freeing the card),
+        then move the transformer back — restoring the placement the load step
+        produced. No-op on the first run and on every platform where nothing is
+        deferred.
+        """
+        if not self._deferred_device_components():
+            return
+        for name in self._deferred_device_components():
+            component = getattr(self.pipe, name, None)
+            if component is not None:
+                component.to("cpu")
+        transformer = getattr(self.pipe, self._transformer_component_name, None)
+        if transformer is not None:
+            transformer.to(torch.device(f"npu:{get_world_group().local_rank}"))
+        if _is_npu():
+            # Release the cached blocks the offload left reserved so the
+            # transformer's fresh device allocation cannot starve HCCL.
+            torch.npu.empty_cache()
 
     def _install_deferred_decode_onload(self) -> None:
         """Onload the deferred VAEs at the first decode, after freeing the transformer.
@@ -1092,6 +1117,7 @@ class xFuserMiniMaxH3Model(MiniMaxH3TextEncoderMixin, xFuserModel):
             pipe_args["image"] = images[0]
             pipe_args["last_image"] = images[1]
 
+        self._restore_deferred_steady_state()
         self._install_deferred_decode_onload()
         state = self.pipe(
             **pipe_args,
