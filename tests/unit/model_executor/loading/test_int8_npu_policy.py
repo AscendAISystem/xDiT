@@ -1,7 +1,7 @@
 """NPU int8 model-policy: only NPU-validated models may select the INT8 backend.
 
-W27 enables INT8 (npu_quant_matmul) as a hardware capability on NPU, but it was
-only validated for the MiniMax-H3 transformer-block family. These tests lock the
+NPU enables INT8 (npu_quant_matmul) as a hardware capability, but it was only
+validated for the MiniMax-H3 transformer-block family. These tests lock the
 two-level contract:
 
 - ``settings.int8_npu_validated`` marks the validated family (capability and the

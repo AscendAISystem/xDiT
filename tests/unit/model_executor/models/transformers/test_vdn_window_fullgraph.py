@@ -69,7 +69,7 @@ def sdpa_backend(monkeypatch):
 
 
 @pytest.mark.parametrize("capture_scalar_outputs", [False, True])
-@pytest.mark.skipif(_npu_host(), reason="torch.compile is NEGATIVE on NPU (F20)")
+@pytest.mark.skipif(_npu_host(), reason="torch.compile is not supported on NPU")
 def test_sdpa_window_compiles_fullgraph(sdpa_backend, capture_scalar_outputs):
     with torch._dynamo.config.patch(capture_scalar_outputs=capture_scalar_outputs):
         _assert_window_compiles_fullgraph(*_case("cpu", torch.float32, 2, 8))

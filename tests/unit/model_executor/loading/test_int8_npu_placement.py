@@ -1,4 +1,4 @@
-"""W27: NPU INT8 host-quantization order relative to the device move.
+"""NPU INT8 host-quantization order relative to the device move.
 
 On NPU the INT8 weight is quantized on the host and streamed to the device BEFORE
 the unquantized bf16 transformer is moved, so the full-precision module never has

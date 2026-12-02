@@ -211,7 +211,7 @@ def _install_fake_vsa_kernel(monkeypatch):
     )
 
 
-@pytest.mark.skipif(_npu_host(), reason="VSA kernels are ROCm/CUDA-only (C14)")
+@pytest.mark.skipif(_npu_host(), reason="VSA kernels are ROCm/CUDA-only")
 def test_vsa_density_collection_is_opt_in(monkeypatch):
     _install_fake_vsa_kernel(monkeypatch)
     query = torch.randn(1, 4, 256, 128, dtype=torch.bfloat16)

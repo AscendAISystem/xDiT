@@ -129,7 +129,7 @@ def test_sparse_checkpoint_uses_the_layout_of_the_current_step(monkeypatch, back
 
 
 @pytest.mark.parametrize("image_rows,text_rows", [(2, 1), (0, 2), (5, 0), (0, 0)])
-@pytest.mark.skipif(_npu_host(), reason="NPU QK-Norm/RoPE fused path emits npu ops; not runnable on CPU tensors")
+@pytest.mark.skipif(_npu_host(), reason="torch_npu is installed so diffusers routes RMSNorm to npu_rms_norm; a CPU-tensor run fails on an NPU host")
 def test_every_block_zeroes_its_own_stream_padding(monkeypatch, image_rows, text_rows):
     monkeypatch.setattr(hunyuan, "get_runtime_state", lambda: SimpleNamespace(split_text_embed_in_sp=True))
     monkeypatch.setattr(
@@ -152,7 +152,7 @@ def test_every_block_zeroes_its_own_stream_padding(monkeypatch, image_rows, text
                     assert output[:, end:].count_nonzero() == 0
 
 
-@pytest.mark.skipif(_npu_host(), reason="NPU QK-Norm/RoPE fused path emits npu ops; not runnable on CPU tensors")
+@pytest.mark.skipif(_npu_host(), reason="torch_npu is installed so diffusers routes RMSNorm to npu_rms_norm; a CPU-tensor run fails on an NPU host")
 def test_dense_hybrid_steps_remove_sparse_text_padding_and_use_joint_prompt(monkeypatch):
     state = SimpleNamespace(split_text_embed_in_sp=True, attention_backend=AttentionBackendType.FLEX_BLOCK_ATTN)
     monkeypatch.setattr(hunyuan, "get_runtime_state", lambda: state)

@@ -184,7 +184,7 @@ def _qkv(batch=1, heads=4, q_len=16, kv_len=16, head_dim=128):
 
 
 @pytest.mark.skipif(
-    _is_npu(), reason="torch.compile unsupported on NPU (F20 NEGATIVE); Dynamo under transfer_to_npu aborts the process"
+    _is_npu(), reason="torch.compile unsupported on NPU; Dynamo under transfer_to_npu aborts the process"
 )
 def test_an_attn_call_built_inside_a_graph_can_have_its_degrees_read():
     """usp builds the AttnCall inside the traced region and kernels read the

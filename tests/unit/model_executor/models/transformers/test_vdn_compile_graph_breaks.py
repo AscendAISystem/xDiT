@@ -65,7 +65,7 @@ def test_video_frame_mean_matches_full_frame_mean(monkeypatch):
     torch.testing.assert_close(total, expected)
 
 
-@pytest.mark.skipif(_npu_host(), reason="torch.compile is NEGATIVE on NPU (F20)")
+@pytest.mark.skipif(_npu_host(), reason="torch.compile is not supported on NPU")
 def test_video_frame_mean_traces_without_graph_breaks(monkeypatch):
     monkeypatch.setattr(attention, "get_sp_group", lambda: _IdentityGroup())
     layout = _layout()

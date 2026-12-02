@@ -113,7 +113,7 @@ def test_the_wrapper_builds_the_packing_for_its_own_layout_and_keeps_the_last(mo
     assert model.padded_prompt_key_packing([8, 3], 5) is None
 
 
-@pytest.mark.skipif(_npu_host(), reason="NPU QK-Norm/RoPE fused path emits npu ops; not runnable on CPU tensors")
+@pytest.mark.skipif(_npu_host(), reason="torch_npu is installed so diffusers routes RMSNorm to npu_rms_norm; a CPU-tensor run fails on an NPU host")
 def test_forward_hands_the_packing_to_attention_and_drops_the_uniform_pad(monkeypatch):
     from types import SimpleNamespace
 

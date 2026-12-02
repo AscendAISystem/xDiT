@@ -2072,7 +2072,7 @@ def test_minimax_h3_compile_preserves_forward_signature(monkeypatch):
     assert compile_calls == [{"mode": "default", "fullgraph": False}]
 
 
-@pytest.mark.skipif(_npu_host(), reason="CUDA-graph step marking is disabled on NPU (A17/C15 pending)")
+@pytest.mark.skipif(_npu_host(), reason="CUDA-graph step marking is disabled on NPU")
 @pytest.mark.parametrize(
     ("runner", "rdna4", "transformer_mode", "vae_mode"),
     [

@@ -88,7 +88,7 @@ def _architecture_gate(spec):
     return gates[0]
 
 
-@pytest.mark.skipif(_npu_host(), reason="sparge kernels are ROCm/CUDA-only (C14)")
+@pytest.mark.skipif(_npu_host(), reason="sparge kernels are ROCm/CUDA-only")
 def test_mxfp8_sparge_refuses_gfx942_while_fp8_sparge_accepts_it():
     """Block-scaled Q/K has no gfx942 kernel, so that arch must fail the
     requirement the registered backend actually consults."""

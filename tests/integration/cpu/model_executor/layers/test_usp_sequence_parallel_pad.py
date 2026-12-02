@@ -30,7 +30,7 @@ pytestmark = [pytest.mark.gloo, pytest.mark.slow]
 
 
 def _npu_host() -> bool:
-    """These USP tests trace torch.compile, which is NEGATIVE on an NPU host (F20):
+    """These USP tests trace torch.compile, which is not supported on an NPU host:
     the adaptation's global transfer_to_npu aliases torch.cuda.is_available() to the
     NPU backend even with CUDA_VISIBLE_DEVICES="", so the device-interface probe
     returns a None compute capability and Dynamo raises. The eager-only USP test
@@ -298,7 +298,7 @@ def _compile_backends():
 
 
 @pytest.mark.skipif(
-    _npu_host(), reason="torch.compile is NEGATIVE on NPU (F20); transfer_to_npu leaks into the CPU path"
+    _npu_host(), reason="torch.compile is not supported on NPU; transfer_to_npu leaks into the CPU path"
 )
 @pytest.mark.parametrize("mode", MODES)
 def test_usp_matches_attention_over_the_real_tokens(tmp_path, mode):
@@ -349,7 +349,7 @@ def test_usp_with_joint_tokens_attends_them_once_and_drops_only_the_main_pad(tmp
 
 
 @pytest.mark.skipif(
-    _npu_host(), reason="torch.compile is NEGATIVE on NPU (F20); transfer_to_npu leaks into the CPU path"
+    _npu_host(), reason="torch.compile is not supported on NPU; transfer_to_npu leaks into the CPU path"
 )
 @pytest.mark.parametrize("mode", MODES)
 def test_usp_joint_text_and_padded_image_match_unpadded_attention(tmp_path, mode):

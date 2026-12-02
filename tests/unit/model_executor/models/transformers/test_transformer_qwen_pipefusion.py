@@ -73,7 +73,7 @@ def _install_pipefusion_processors(model, monkeypatch):
         block.attn.processor = transformer_qwen.xFuserQwenDoubleStreamAttnProcessor()
 
 
-@pytest.mark.skipif(_npu_host(), reason="PipeFusion needs pp>1; NPU pins pp to 1 (F10)")
+@pytest.mark.skipif(_npu_host(), reason="PipeFusion needs pp>1; NPU pins pp to 1")
 def test_single_stage_pipefusion_forward_matches_diffusers(monkeypatch):
     monkeypatch.setattr(transformer_qwen, "is_pipeline_first_stage", lambda: True)
     monkeypatch.setattr(transformer_qwen, "is_pipeline_last_stage", lambda: True)
@@ -91,7 +91,7 @@ def test_single_stage_pipefusion_forward_matches_diffusers(monkeypatch):
     torch.testing.assert_close(actual, expected)
 
 
-@pytest.mark.skipif(_npu_host(), reason="PipeFusion needs pp>1; NPU pins pp to 1 (F10)")
+@pytest.mark.skipif(_npu_host(), reason="PipeFusion needs pp>1; NPU pins pp to 1")
 def test_pipefusion_forward_accepts_patch_rotary_embeddings(monkeypatch):
     monkeypatch.setattr(transformer_qwen, "is_pipeline_first_stage", lambda: True)
     monkeypatch.setattr(transformer_qwen, "is_pipeline_last_stage", lambda: True)

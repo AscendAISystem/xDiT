@@ -608,7 +608,7 @@ def _patch_context_reuse_steps(monkeypatch, cache_config, *, pipeline_warmup):
     return [step for step, reused in enumerate(decisions) if reused]
 
 
-@pytest.mark.skipif(_npu_host(), reason="PipeFusion needs pp>1; NPU pins pp to 1 (F10)")
+@pytest.mark.skipif(_npu_host(), reason="PipeFusion needs pp>1; NPU pins pp to 1")
 def test_pipefusion_alternating_mask_stays_on_diffusion_steps(monkeypatch):
     mask = [1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1]
     cache_config = _db_cache_config(
@@ -636,7 +636,7 @@ def test_pipefusion_alternating_mask_stays_on_diffusion_steps(monkeypatch):
         ("alternating", 25, "static", 4),
     ],
 )
-@pytest.mark.skipif(_npu_host(), reason="PipeFusion needs pp>1; NPU pins pp to 1 (F10)")
+@pytest.mark.skipif(_npu_host(), reason="PipeFusion needs pp>1; NPU pins pp to 1")
 def test_pipefusion_step_decisions_follow_the_diffusion_mask(
     monkeypatch,
     policy,
@@ -671,7 +671,7 @@ def test_pipefusion_step_decisions_follow_the_diffusion_mask(
     assert cache_config.steps_computation_mask == mask
 
 
-@pytest.mark.skipif(_npu_host(), reason="PipeFusion needs pp>1; NPU pins pp to 1 (F10)")
+@pytest.mark.skipif(_npu_host(), reason="PipeFusion needs pp>1; NPU pins pp to 1")
 def test_pipefusion_first_patch_step_computes_with_empty_buffers(monkeypatch):
     cache_config = _db_cache_config(
         steps_computation_mask=[1, 0, 1, 1],
@@ -710,7 +710,7 @@ class _RecordingManager:
         ),
     ],
 )
-@pytest.mark.skipif(_npu_host(), reason="PipeFusion needs pp>1; NPU pins pp to 1 (F10)")
+@pytest.mark.skipif(_npu_host(), reason="PipeFusion needs pp>1; NPU pins pp to 1")
 def test_pipefusion_rejected_schedule_leaves_contexts_and_decisions(monkeypatch, overrides, message):
     cache_config = _db_cache_config(num_inference_steps=20, **overrides)
     manager = _RecordingManager()
@@ -724,7 +724,7 @@ def test_pipefusion_rejected_schedule_leaves_contexts_and_decisions(monkeypatch,
     assert manager._xdit_pipefusion_leader_decisions == {("live",): True}
 
 
-@pytest.mark.skipif(_npu_host(), reason="PipeFusion needs pp>1; NPU pins pp to 1 (F10)")
+@pytest.mark.skipif(_npu_host(), reason="PipeFusion needs pp>1; NPU pins pp to 1")
 def test_pipefusion_force_refresh_is_allowed_without_warmup(monkeypatch):
     cache_config = _db_cache_config(num_inference_steps=20, force_refresh_step_hint=8)
     manager = _RecordingManager()

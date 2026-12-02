@@ -110,7 +110,7 @@ def test_a6w4_prequantized_activation_matches_forward(runtime, fake_aiter):
         layer.forward_prequantized(payload[1:], scale, tuple(activation.shape))
 
 
-@pytest.mark.skipif(_npu_host(), reason="a6w4/compile require ROCm gfx950; NEGATIVE on NPU (C04/F20)")
+@pytest.mark.skipif(_npu_host(), reason="a6w4/compile require ROCm gfx950; not supported on NPU")
 def test_a6w4_dynamic_rows_compile_fullgraph(runtime, fake_aiter):
     torch, cls = runtime.torch, runtime.module.xFuserA6W4Linear
     if not hasattr(torch, "compile"):

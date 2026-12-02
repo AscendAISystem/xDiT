@@ -69,7 +69,7 @@ def _declared_kwargs(model, monkeypatch, *, sp_size, image_tokens, text_tokens):
     return seen
 
 
-@pytest.mark.skipif(_npu_host(), reason="NPU QK-Norm/RoPE fused path emits npu ops; not runnable on CPU tensors")
+@pytest.mark.skipif(_npu_host(), reason="torch_npu is installed so diffusers routes RMSNorm to npu_rms_norm; a CPU-tensor run fails on an NPU host")
 def test_an_indivisible_prompt_is_sharded_with_trailing_padding(monkeypatch):
     seen = _declared_kwargs(_model(), monkeypatch, sp_size=4, image_tokens=8, text_tokens=7)
     assert seen["replicated_prompt_tokens"] == 0
@@ -77,7 +77,7 @@ def test_an_indivisible_prompt_is_sharded_with_trailing_padding(monkeypatch):
     assert seen["valid_kv_len"] == 15
 
 
-@pytest.mark.skipif(_npu_host(), reason="NPU QK-Norm/RoPE fused path emits npu ops; not runnable on CPU tensors")
+@pytest.mark.skipif(_npu_host(), reason="torch_npu is installed so diffusers routes RMSNorm to npu_rms_norm; a CPU-tensor run fails on an NPU host")
 def test_a_sharded_prompt_is_declared_with_no_replicated_tokens(monkeypatch):
     seen = _declared_kwargs(_model(), monkeypatch, sp_size=4, image_tokens=8, text_tokens=8)
     assert seen["replicated_prompt_tokens"] == 0

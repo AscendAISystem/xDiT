@@ -144,7 +144,7 @@ class TestPackagesInfoIsLazy(unittest.TestCase):
 
 
 class TestIsNpuHardening(unittest.TestCase):
-    """W26: ``_is_npu()`` never raises, whatever torch_npu/CANN reports."""
+    """``_is_npu()`` never raises, whatever torch_npu/CANN reports."""
 
     def _npu_host(self, is_available):
         return types.SimpleNamespace(npu=types.SimpleNamespace(is_available=is_available))

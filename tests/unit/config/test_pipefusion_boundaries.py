@@ -4,7 +4,7 @@ from xfuser.config.args import FlexibleArgumentParser, xFuserArgs
 
 
 def _npu_host() -> bool:
-    """PipeFusion requires pipeline_parallel_degree > 1, which NPU pins to 1 (F10)."""
+    """PipeFusion requires pipeline_parallel_degree > 1, which NPU pins to 1."""
     try:
         from xfuser.envs import _is_npu
 
@@ -45,7 +45,7 @@ def test_pipefusion_rejects_non_native_step_cache_methods():
         xFuserArgs(pipefusion_parallel_degree=2, cache_method="fbcache")
 
 
-@pytest.mark.skipif(_npu_host(), reason="PipeFusion needs pp>1; NPU pins pp to 1 (F10)")
+@pytest.mark.skipif(_npu_host(), reason="PipeFusion needs pp>1; NPU pins pp to 1")
 def test_pipefusion_accepts_its_patch_aware_cache_method():
     args = xFuserArgs(
         pipefusion_parallel_degree=2,
