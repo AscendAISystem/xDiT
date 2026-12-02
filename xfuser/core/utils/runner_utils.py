@@ -532,8 +532,12 @@ def quantize_linear_layers_to_fp8_blockscale(
     from xfuser.model_executor.layers.fp8_linear import clear_fp8_npu_dequant_cache
 
     # Loading-time guard: drop any dequantized weights cached for the previous
-    # model so weight-address reuse cannot serve a stale layer (W23 review).
-    clear_fp8_npu_dequant_cache()
+    # model so weight-address reuse cannot serve a stale layer. Only the NPU path
+    # populates this cache, so skip the no-op clear elsewhere.
+    from xfuser.envs import _is_npu
+
+    if _is_npu():
+        clear_fp8_npu_dequant_cache()
 
     def select(module: torch.nn.Linear, name: str) -> bool:
         if filter_fn is not None:

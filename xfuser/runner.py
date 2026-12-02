@@ -83,7 +83,8 @@ def _select_output_owner(output: DiffusionOutput | None) -> int:
         # type cpu" at the all_reduce below. Mirror the nccl branch on npu.
         from xfuser.envs import _is_npu
 
-        assert _is_npu(), "hccl backend requires an NPU device (is_npu guard)"
+        if not _is_npu():
+            raise ValueError("hccl backend requires an NPU device (is_npu guard)")
         device = torch.device("npu", torch.npu.current_device())
     else:
         device = torch.device("cpu")

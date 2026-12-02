@@ -89,10 +89,11 @@ def _aiter_int8_gemm(
     weight_scale: torch.Tensor,
 ) -> torch.Tensor:
     if input_2d.device.type == "npu":
-        # NPU true-INT8 w8a8 GEMM via torch_npu.npu_quant_matmul (R06/C04 decision).
-        # NPU stores a plain (N, K) INT8 weight (no AITER preshuffle), so the GEMM needs
-        # it transposed to (K, N). Activations are quantized per-token (pertoken_scale
-        # (M,)) and the weight uses a per-channel scale (N,). AITER is never imported on
+        # NPU true-INT8 w8a8 GEMM via torch_npu.npu_quant_matmul. NPU stores a
+        # plain (N, K) INT8 weight (no AITER preshuffle), so the GEMM needs it
+        # transposed to (K, N); the transpose view is made contiguous for the
+        # CANN kernel. Activations are quantized per-token (pertoken_scale (M,))
+        # and the weight uses a per-channel scale (N,). AITER is never imported on
         # this path. GPU/ROCm path below is untouched.
         import torch_npu
 
@@ -108,7 +109,7 @@ def _aiter_int8_gemm(
         x_int8 = torch.round(x * reciprocal[:, None]).clamp_(-127.0, 127.0).to(torch.int8)
         return torch_npu.npu_quant_matmul(
             x_int8,
-            weight_preshuffled.t(),
+            weight_preshuffled.t().contiguous(),
             weight_scale.to(torch.float32),
             pertoken_scale=pertoken_scale,
             output_dtype=torch.bfloat16,
