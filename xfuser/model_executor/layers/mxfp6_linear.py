@@ -75,6 +75,13 @@ def _mxfp6_gemm_prequantized(
     out_features: int,
     in_features: int,
 ) -> torch.Tensor:
+    if activation_packed.device.type == "npu":
+        # Same conservative NPU refusal as the non-prequantized MXFP6 GEMM (the
+        # loader probe reports MXFP6 off on NPU, so this is defensive only).
+        raise NotImplementedError(
+            "MXFP6 GEMM is not enabled on NPU: AITER MXFP6 is ROCm-only and there is "
+            "no validated NPU hookup for the packed layout."
+        )
     return gemm_a6w6(
         activation_packed,
         weight_packed,

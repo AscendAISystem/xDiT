@@ -51,6 +51,13 @@ def _(
 def _mxfp4_gemm_prequantized(
     a_quant: torch.Tensor, a_scale: torch.Tensor, w_quant: torch.Tensor, w_scale: torch.Tensor
 ) -> torch.Tensor:
+    if a_quant.device.type == "npu":
+        # Same conservative NPU refusal as the non-prequantized MXFP4 GEMM (the
+        # loader probe reports MXFP4 off on NPU, so this is defensive only).
+        raise NotImplementedError(
+            "MXFP4 GEMM is not enabled on NPU: AITER MXFP4 is ROCm-only and there is "
+            "no validated NPU hookup for the packed layout."
+        )
     return aiter.gemm_a4w4(
         a_quant.view(aiter.dtypes.fp4x2),
         w_quant,

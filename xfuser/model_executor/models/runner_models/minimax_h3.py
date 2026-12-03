@@ -605,7 +605,6 @@ class MiniMaxH3TextEncoderMixin:
         if not self.config.enable_model_cpu_offload:
             return
         from diffusers.hooks import apply_group_offloading
-        from xfuser.envs import _is_npu
 
         log(
             f"Enabling {self.settings.model_name} CPU offload: text encoder streamed from host, "
@@ -791,11 +790,11 @@ class xFuserMiniMaxH3Model(MiniMaxH3TextEncoderMixin, xFuserModel):
         # Family-level NPU int8 (npu_quant_matmul) declaration. The whole
         # MiniMax-H3 transformer-block family (base + FastH3/Dense/V2/Turbo/VDN, via
         # deepcopy inheritance) shares the same int8 layer coverage; VDN-H3 is the
-        # E2E-validated representative and the base-path registration was validated
-        # by the L12 unit test. Ref2VA overrides this off (separate transformer_ref
-        # pipeline, no int8_gemm_module_list). Models outside the family (e.g. Wan)
-        # keep the flag off so their ROCm AITER-INT8 intent is never routed to an
-        # untested NPU path.
+        # E2E-validated representative and the base-path registration is covered by
+        # the int8 model-policy unit test. Ref2VA overrides this off (separate
+        # transformer_ref pipeline, no int8_gemm_module_list). Models outside the
+        # family (e.g. Wan) keep the flag off so their ROCm AITER-INT8 intent is
+        # never routed to an untested NPU path.
         int8_npu_validated=True,
         fp8_precision_overrides=_FP4_FP8_BLOCKS,
         fp8_precision_override_suffixes=(
@@ -830,7 +829,7 @@ class xFuserMiniMaxH3Model(MiniMaxH3TextEncoderMixin, xFuserModel):
         # NPU int8 w8a8 via npu_quant_matmul. Both flags are required — the
         # load contract needs (INT8, AITER) for the NPU backend and the config
         # validation gates on use_int8_gemms (base_model._validate_config). Gated on
-        # _is_npu(): this int8 path is a validated NPU PoC only, so GPU/ROCm must not
+        # _is_npu(): this int8 path is validated on NPU only, so GPU/ROCm must not
         # claim MiniMax-H3 int8 (the AITER 4-wave shape gate is ROCm-gfx950-only and
         # the torchao INT8 path was never validated for this model).
         use_int8_gemms=_is_npu(),
