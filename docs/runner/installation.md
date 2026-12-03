@@ -70,7 +70,12 @@ The linked YAML files configure a separate benchmark harness. The runner has no
 
 ### Ascend
 
-Install a compatible Ascend runtime and PyTorch NPU environment. The Ring path
+Install a compatible Ascend runtime and PyTorch NPU environment. Use a
+`torch_npu` build matched to both your CANN Toolkit and PyTorch version; on a
+CPU-only PyTorch base, install `torch` with the CPU wheel index
+(`pip install torch --index-url https://download.pytorch.org/whl/cpu`) before
+the matching `torch_npu`. Restrict the visible cards with
+`ASCEND_RT_VISIBLE_DEVICES` (comma-separated indices). The Ring path
 also needs `yunchang.ring.utils.update_npu_out`; one compatible helper revision is:
 
 ```bash
@@ -79,3 +84,21 @@ pip install "yunchang @ git+https://github.com/feifeibear/long-context-attention
 
 Check that helper's signature when using another revision. See
 [USP](../methods/usp.md) for backend and Ring constraints.
+
+The NPU support was validated on the following environment (other combinations
+should work but are not end-to-end tested by this project):
+
+| Component | Version |
+| --- | --- |
+| Hardware | Ascend 910B3 (A2 generation), 8 cards |
+| Driver / `npu-smi` | 26.1.1 |
+| CANN Toolkit | 9.2.0 |
+| PyTorch | 2.10.0 (`+cpu`) |
+| torch_npu | 2.10.0.post7 |
+
+NPU parallelism notes: PipeFusion pipeline parallelism is disabled on NPU
+(`pipeline_parallel_degree` is forced to 1), CFG-parallel is not available
+(`cfg_parallel_available=False`, matching upstream for guidance-distilled
+models), and the Ring attention path requires the `yunchang` fork above. See
+[communication](communication.md), [attention](attention.md), and
+[quantization](quantization.md) for the exact NPU value-domain narrowing.
