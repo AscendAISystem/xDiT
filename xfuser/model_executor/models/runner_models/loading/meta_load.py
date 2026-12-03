@@ -1482,6 +1482,11 @@ class _BlockwiseDiskFiller:
             device = torch.device(getattr(self, "device", "cpu"))
             if device.type == "cuda" and torch.cuda.is_available():
                 torch.cuda.synchronize(device)
+            elif device.type == "npu" and torch.npu.is_available():
+                # NPU parity: transfer_to_npu maps torch.cuda.* but the gate above is
+                # device.type=="cuda", which is False on NPU, so synchronise explicitly
+                # so the opt-in fill-phase timing charges real wall time on NPU too.
+                torch.npu.synchronize(device)
             # Lazily, because timing must never be the reason a fill fails: callers build this class
             # attribute-by-attribute in places, and a phase tally is not worth an AttributeError.
             phases = getattr(self, "_phase_seconds", None)

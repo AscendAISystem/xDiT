@@ -1,5 +1,39 @@
 import os
 import torch
+
+# NPU auto-migration: when torch_npu is installed, globally map torch.cuda.* ->
+# torch.npu.* (synchronize / empty_cache / Stream / Event / memory_* /
+# current_device / device_count / pin_memory / device-generating torch functions ...),
+# so the whole library's mechanical torch.cuda.* call sites run on NPU untouched.
+# This is a guarded conditional import: on CUDA/CPU hosts without torch_npu it is a
+# no-op, and the GPU code path runs byte-for-byte unchanged (CUDA-protection rule).
+# It must be imported before any other module touches torch device APIs, hence the
+# position at the very top of envs (the first device-probing module the library
+# imports).
+#
+# Dual gate: activate the auto-migration only when torch_npu is importable AND an
+# NPU device is actually present. A host that has torch_npu installed but no NPU
+# hardware (torch.npu.is_available() is False) keeps its original device semantics
+# untouched instead of being mis-mapped to a non-existent npu backend.
+#
+# Opt-out: on a host that has both CUDA cards and torch_npu, this auto-migration
+# would silently prefer NPU. Set XDIT_NPU_AUTOMIGRATION=0 to keep the original
+# CUDA semantics regardless of torch_npu.
+try:
+    _auto_migrate = os.environ.get("XDIT_NPU_AUTOMIGRATION", "1") != "0"
+    _NPU_AVAILABLE = _auto_migrate and hasattr(torch, "npu") and torch.npu.is_available()
+except Exception:
+    # torch_npu registered but CANN/ACL init failed (e.g. version mismatch,
+    # no driver): treat as no NPU so `import xfuser.envs` never crashes on a
+    # CUDA/CPU host. The GPU/CPU code path stays byte-for-byte unchanged.
+    _auto_migrate = True
+    _NPU_AVAILABLE = False
+if _NPU_AVAILABLE:
+    try:
+        from torch_npu.contrib import transfer_to_npu  # noqa: F401
+    except ImportError:
+        pass
+
 import diffusers
 from collections.abc import MutableMapping
 from typing import TYPE_CHECKING, Any, Callable, Dict, Optional
@@ -42,6 +76,9 @@ environment_variables: Dict[str, Callable[[], Any]] = {
     "CUDA_VISIBLE_DEVICES": lambda: os.environ.get("CUDA_VISIBLE_DEVICES", None),
     # this is used for configuring the default logging level
     "XDIT_LOGGING_LEVEL": lambda: os.getenv("XDIT_LOGGING_LEVEL", "INFO"),
+    # disable the torch.cuda.* -> torch.npu.* auto-migration on hosts that have
+    # torch_npu installed (default on when an NPU device is present)
+    "XDIT_NPU_AUTOMIGRATION": lambda: os.environ.get("XDIT_NPU_AUTOMIGRATION", "1"),
     # this is used to set the static scale for AITER FP8 attention when descale vectors are used
     "AITER_FP8_STATIC_SCALE_WITH_DESCALE": lambda: os.environ.get("XFUSER_AITER_FP8_STATIC_SCALE_WITH_DESCALE", None),
     "AITER_SAGE_V2_BLOCK_R": lambda: os.environ.get("XFUSER_AITER_SAGE_V2_BLOCK_R", "128"),
@@ -70,11 +107,20 @@ environment_variables: Dict[str, Callable[[], Any]] = {
 
 def _is_hip():
     # A ROCm or CUDA build of torch can run with no visible GPU.
-    return torch.version.hip is not None and torch.cuda.is_available()
+    # NPU takes priority: transfer_to_npu aliases torch.cuda.is_available() to
+    # torch.npu.is_available() (True on NPU), so gate the ROCm path on not NPU.
+    # On hosts without torch_npu the guard is a no-op (not _is_npu() is True) and
+    # the original CUDA/ROCm semantics are unchanged.
+    return not _is_npu() and torch.version.hip is not None and torch.cuda.is_available()
 
 
 def _is_cuda():
-    return torch.version.cuda is not None and torch.cuda.is_available()
+    # NPU takes priority: under transfer_to_npu torch.cuda.is_available() aliases
+    # torch.npu.is_available() (True on NPU), so gate the CUDA path on not NPU so
+    # device probing on an NPU host reports npu, never cuda. On hosts without
+    # torch_npu the guard is a no-op (not _is_npu() is True) and the CUDA semantics
+    # are kept exactly as before.
+    return not _is_npu() and torch.version.cuda is not None and torch.cuda.is_available()
 
 
 def _is_musa():
@@ -90,11 +136,18 @@ def _is_mps():
 
 
 def _is_npu():
+    if not _auto_migrate:
+        # XDIT_NPU_AUTOMIGRATION=0: treat the host as non-NPU so CUDA keeps its
+        # original semantics on a machine that has both CUDA cards and torch_npu.
+        return False
     try:
         if hasattr(torch, "npu") and torch.npu.is_available():
             return True
-    except ModuleNotFoundError:
+    except Exception:
+        # torch_npu importable but CANN/ACL init raised (version mismatch,
+        # missing runtime): behave as no NPU rather than crashing callers.
         return False
+    return False
 
 
 def get_device(local_rank: int) -> torch.device:
@@ -267,6 +320,11 @@ class PackagesEnvChecker:
         """
         Checks whether ROCm AITER library is installed
         """
+        if _is_npu():
+            # AITER is a ROCm/CUDA library. On NPU the ROCm arch probes below would
+            # hit torch.cuda.get_device_properties(...).gcnArchName == None (the
+            # transfer_to_npu alias), so never enter them on NPU.
+            return False
         if not torch.cuda.is_available():
             return False
         if not self._on_mi3xx() and not self._on_rdna4() and not self._on_gfx1250():
@@ -365,16 +423,28 @@ class PackagesEnvChecker:
         return self.packages_info
 
     def _on_mi3xx(self):
+        if _is_npu():
+            # NPU has no gcnArchName (transfer_to_npu aliases
+            # torch.cuda.get_device_properties(device).gcnArchName to None), and
+            # no ROCm generation. The ROCm arch probes below would raise
+            # TypeError (None is not iterable), so short-circuit on NPU.
+            return False
         device = torch.cuda.current_device()
         gcn_arch_name = torch.cuda.get_device_properties(device).gcnArchName
         return any(arch in gcn_arch_name for arch in ["gfx950", "gfx942"])
 
     def _on_rdna4(self):
+        if _is_npu():
+            # NPU has no gcnArchName / no ROCm generation: never report RDNA4.
+            return False
         device = torch.cuda.current_device()
         gcn_arch_name = torch.cuda.get_device_properties(device).gcnArchName
         return any(arch in gcn_arch_name for arch in ["gfx1200", "gfx1201"])
 
     def _on_gfx1250(self):
+        if _is_npu():
+            # NPU has no gcnArchName / no ROCm generation: never report gfx1250.
+            return False
         device = torch.cuda.current_device()
         gcn_arch_name = torch.cuda.get_device_properties(device).gcnArchName
         return "gfx1250" in gcn_arch_name
