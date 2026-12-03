@@ -1724,6 +1724,7 @@ class xFuserMiniMaxH3Ref2VAModel(xFuserMiniMaxH3Model):
         if not images:
             raise ValueError("MiniMax-H3 Ref2VA currently requires at least one image reference.")
         references = [MiniMaxH3ImageReference(image=image) for image in images]
+        self._restore_deferred_steady_state()
         self._install_deferred_decode_onload()
         state = self.pipe(
             prompt=prompt,
