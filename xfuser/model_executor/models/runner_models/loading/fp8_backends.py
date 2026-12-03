@@ -11,6 +11,12 @@ _MIN_TORCHAO_VERSION = Version("0.15.0")
 _ProbeResult = bool | tuple[bool, str | None]
 
 
+def _result(value: _ProbeResult) -> tuple[bool, str | None]:
+    if isinstance(value, tuple):
+        return bool(value[0]), value[1]
+    return bool(value), None
+
+
 @dataclass(frozen=True)
 class Fp8BackendCapabilities:
     """Runtime support discovered before transformer allocation."""
@@ -241,6 +247,24 @@ def _probe_torchao_fp8_accelerator(
     return True, None
 
 
+def _probe_npu_fp8_reference() -> tuple[bool, str | None]:
+    """Probe the NPU FP8 block-scale reference path capability.
+
+    The NPU path host-dequantizes the block-128 weight (fp8 -> fp32 cast on
+    CPU) and runs a reference fp16/fp32 matmul on the device; it does not
+    require an on-device fp8 cast. Probe the host fp8 cast so an NPU
+    generation/CANN with an incomplete fp8 dtype support falls back to
+    unquantized bf16 at load time instead of failing at the first forward.
+    """
+    try:
+        import torch
+
+        torch.empty(1, dtype=torch.float8_e4m3fn).to(torch.float32)
+    except Exception as exc:
+        return False, f"host float8_e4m3fn cast is unavailable: {type(exc).__name__}: {exc}"
+    return True, None
+
+
 def probe_fp8_backend_capabilities(
     *,
     aiter_probe: Callable[[], bool] | None = None,
@@ -250,6 +274,7 @@ def probe_fp8_backend_capabilities(
     torchao_text_encoder_probe: Callable[[], _ProbeResult] | None = None,
     aiter_transformers_probe: Callable[[], _ProbeResult] | None = None,
     torchao_fsdp_probe: Callable[[], _ProbeResult] | None = None,
+    npu_fp8_probe: Callable[[], _ProbeResult] | None = None,
 ) -> Fp8BackendCapabilities:
     """Keep hardware/package probing outside adapters and injectable in tests."""
 
@@ -261,12 +286,14 @@ def probe_fp8_backend_capabilities(
         # (converts_before_device_move=True, so weights are quantized on the host
         # before the device move) instead of falling back to unquantized bf16, and
         # xFuserFP8BlockScaleLinear runs the correctness-preserving reference GEMM
-        # (_fp8_blockscale_gemm_npu) on NPU. AITER's runtime is ROCm-only, so the
-        # streaming/TorchAO capabilities stay disabled. CUDA/ROCm probing below
-        # untouched.
-        npu_reason = "AITER runtime is ROCm-only; NPU uses the block-scale reference GEMM path"
+        # (_fp8_blockscale_gemm_npu) on NPU. The capability is probed (host fp8
+        # cast), not assumed for every NPU generation. AITER's runtime is
+        # ROCm-only, so the streaming/TorchAO capabilities stay disabled.
+        # CUDA/ROCm probing below untouched.
+        aiter_block_scale, npu_fp8_reason = _result((npu_fp8_probe or _probe_npu_fp8_reference)())
+        npu_reason = npu_fp8_reason or "AITER runtime is ROCm-only; NPU uses the block-scale reference GEMM path"
         return Fp8BackendCapabilities(
-            aiter_block_scale=True,
+            aiter_block_scale=aiter_block_scale,
             aiter_transformers_streaming=False,
             torchao_fp8=False,
             torchao_diffusers_streaming=False,

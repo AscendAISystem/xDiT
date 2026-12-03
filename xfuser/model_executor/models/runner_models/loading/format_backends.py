@@ -315,6 +315,24 @@ def _probe_aiter_int8_apis(
     return True, None
 
 
+def _probe_npu_int8_gemm() -> tuple[bool, str | None]:
+    """Probe the NPU INT8 w8a8 capability (``torch_npu.npu_quant_matmul``).
+
+    The NPU INT8 GEMM calls ``torch_npu.npu_quant_matmul``, which is a per
+    NPU-generation/CANN capability rather than a property of every NPU host.
+    Probe it instead of assuming it: a non-910B3 generation with an older CANN
+    then falls back to unquantized weights at load time instead of failing at
+    the first forward pass.
+    """
+    try:
+        import torch_npu
+    except Exception as exc:
+        return False, f"torch_npu is not importable: {type(exc).__name__}: {exc}"
+    if not hasattr(torch_npu, "npu_quant_matmul"):
+        return False, "torch_npu.npu_quant_matmul is unavailable on this NPU generation/CANN"
+    return True, None
+
+
 def _probe_fsdp_non_float_parameters() -> tuple[bool, str | None]:
     """Require an FSDP2 that can wrap uint8 packed MXFP4/MXFP6 weights.
 
@@ -391,6 +409,7 @@ def probe_format_backend_capabilities(
     require_aiter_int8: bool = False,
     a6w4_probe: Callable[[], _ProbeResult] | None = None,
     aiter_int8_probe: Callable[[], _ProbeResult] | None = None,
+    npu_int8_probe: Callable[[], _ProbeResult] | None = None,
     nvfp4_probe: Callable[[], _ProbeResult] | None = None,
     int8_probe: Callable[[], _ProbeResult] | None = None,
     diffusers_probe: Callable[[str], _ProbeResult] | None = None,
@@ -401,22 +420,26 @@ def probe_format_backend_capabilities(
     from xfuser.envs import _is_npu
 
     if _is_npu():
-        # NPU probe branch: INT8 w8a8 via torch_npu.npu_quant_matmul is
-        # a hardware capability of the NPU host, so aiter_int8=True here (the
-        # AITER/ROCm 4-wave shape gate is skipped on NPU). Which models may use it is
-        # a model-policy decision enforced in QuantizationBackends.format_capabilities
-        # (settings.int8_npu_validated), so models that declare AITER INT8 for ROCm
-        # (e.g. Wan2.2) are not silently routed through an untested NPU path.
+        # NPU probe branch: INT8 w8a8 uses torch_npu.npu_quant_matmul, a per
+        # NPU-generation/CANN capability, so it is probed rather than assumed
+        # (the AITER/ROCm 4-wave shape gate is skipped on NPU). Which models may
+        # use it is a model-policy decision enforced in
+        # QuantizationBackends.format_capabilities (settings.int8_npu_validated),
+        # so models that declare AITER INT8 for ROCm (e.g. Wan2.2) are not
+        # silently routed through an untested NPU path.
         # FP4/FP6/A6W4 and the TorchAO INT8 tensor-subclass backends stay off on NPU
         # with an explicit reason so the loader falls back to unquantized weights
         # instead of selecting a CUDA/HIP backend. INT8 FSDP placement is not
         # validated on NPU yet (PoC is single-NPU). CUDA/ROCm probing below untouched.
+        aiter_int8_available, aiter_int8_reason = _result(
+            (npu_int8_probe or _probe_npu_int8_gemm)()
+        )
         return FormatBackendCapabilities(
             torchao_nvfp4=False,
             aiter_mxfp4=False,
             aiter_mxfp6=False,
             aiter_a6w4=False,
-            aiter_int8=True,
+            aiter_int8=aiter_int8_available,
             torchao_int8=False,
             torchao_nvfp4_streaming=False,
             torchao_int8_streaming=False,
@@ -429,7 +452,7 @@ def probe_format_backend_capabilities(
             aiter_mxfp4_reason=_NPU_QUANT_NOT_ENABLED,
             aiter_mxfp6_reason=_NPU_QUANT_NOT_ENABLED,
             aiter_a6w4_reason=_NPU_QUANT_NOT_ENABLED,
-            aiter_int8_reason=None,
+            aiter_int8_reason=aiter_int8_reason,
             torchao_int8_reason=_NPU_QUANT_NOT_ENABLED,
             torchao_nvfp4_streaming_reason=_NPU_QUANT_NOT_ENABLED,
             torchao_int8_streaming_reason=_NPU_QUANT_NOT_ENABLED,

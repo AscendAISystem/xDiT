@@ -62,6 +62,10 @@ def _fake_loader(*, validated: bool) -> SimpleNamespace:
 
 def test_npu_selection_allows_validated_model(monkeypatch):
     monkeypatch.setattr("xfuser.envs._is_npu", lambda: True)
+    monkeypatch.setattr(
+        "xfuser.model_executor.models.runner_models.loading.format_backends._probe_npu_int8_gemm",
+        lambda: (True, None),
+    )
     from xfuser.model_executor.models.runner_models.loading.backend_selection import (
         QuantizationBackends,
     )
@@ -73,6 +77,10 @@ def test_npu_selection_allows_validated_model(monkeypatch):
 
 def test_npu_selection_rejects_unvalidated_model(monkeypatch):
     monkeypatch.setattr("xfuser.envs._is_npu", lambda: True)
+    monkeypatch.setattr(
+        "xfuser.model_executor.models.runner_models.loading.format_backends._probe_npu_int8_gemm",
+        lambda: (True, None),
+    )
     from xfuser.model_executor.models.runner_models.loading.backend_selection import (
         QuantizationBackends,
     )
