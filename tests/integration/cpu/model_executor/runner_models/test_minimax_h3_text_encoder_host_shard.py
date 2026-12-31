@@ -43,8 +43,14 @@ def _build_encoder():
             head_dim=128,
         ),
         vision_config=dict(
-            depth=1, hidden_size=64, intermediate_size=128, num_attention_heads=4,
-            num_channels=3, patch_size=14, num_positions=49, embed_dim=64,
+            depth=1,
+            hidden_size=64,
+            intermediate_size=128,
+            num_attention_heads=4,
+            num_channels=3,
+            patch_size=14,
+            num_positions=49,
+            embed_dim=64,
         ),
         model_type="qwen3_vl",
     )
@@ -115,7 +121,7 @@ def _worker(rank, world_size, init_method, result_queue):
             shim = _with_mixin(_RunnerShim, MiniMaxH3TextEncoderMixin)(_WORLD_SIZE)
             shim._build_text_encoder_tp_plan = staticmethod(MiniMaxH3TextEncoderMixin._build_text_encoder_tp_plan)
 
-            from torch.distributed.tensor import DTensor, Replicate, Shard
+            from torch.distributed.tensor import DTensor, Shard
 
             seen = {
                 "from_local_bytes": 0,
@@ -176,8 +182,7 @@ def _worker(rank, world_size, init_method, result_queue):
                 output = text_encoder.model(input_ids=input_ids, output_hidden_states=True).hidden_states[3]
             diff = (output.float() - reference.float()).abs().max().item()
             rel_rms = (
-                (output.float() - reference.float()).pow(2).mean().sqrt()
-                / reference.float().pow(2).mean().sqrt()
+                (output.float() - reference.float()).pow(2).mean().sqrt() / reference.float().pow(2).mean().sqrt()
             ).item()
 
             # Plan parameters must be DTensor shards of the local 1/degree slice.
@@ -271,7 +276,6 @@ def test_minimax_h3_text_encoder_host_shard_places_only_local_slice(tmp_path, ru
 
 def test_minimax_h3_text_encoder_tp1_skips_sharding():
     """TP=1 must keep the historical no-shard behaviour on every platform."""
-    import torch
     from torch.distributed.tensor import DTensor
 
     from xfuser.model_executor.models.runner_models.minimax_h3 import MiniMaxH3TextEncoderMixin
@@ -280,9 +284,9 @@ def test_minimax_h3_text_encoder_tp1_skips_sharding():
     shim = _RunnerShim(1)
     shim._build_text_encoder_tp_plan = staticmethod(MiniMaxH3TextEncoderMixin._build_text_encoder_tp_plan)
     MiniMaxH3TextEncoderMixin._parallelize_text_encoder(shim, text_encoder)
-    assert not any(
-        isinstance(p, DTensor) for p in text_encoder.model.language_model.parameters()
-    ), "TP=1 must not shard the text encoder"
+    assert not any(isinstance(p, DTensor) for p in text_encoder.model.language_model.parameters()), (
+        "TP=1 must not shard the text encoder"
+    )
 
 
 def test_minimax_h3_text_encoder_invalid_degree_still_raises(monkeypatch):
@@ -343,8 +347,14 @@ def _indivisible_worker(rank, world_size, init_method, result_queue):
                     head_dim=128,
                 ),
                 vision_config=dict(
-                    depth=1, hidden_size=64, intermediate_size=128, num_attention_heads=4,
-                    num_channels=3, patch_size=14, num_positions=49, embed_dim=64,
+                    depth=1,
+                    hidden_size=64,
+                    intermediate_size=128,
+                    num_attention_heads=4,
+                    num_channels=3,
+                    patch_size=14,
+                    num_positions=49,
+                    embed_dim=64,
                 ),
                 model_type="qwen3_vl",
             )

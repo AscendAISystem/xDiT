@@ -726,10 +726,10 @@ class MiniMaxH3TextEncoderMixin:
             weight = submodule.weight
             if isinstance(style, ColwiseParallel):
                 # ColwiseParallel: weight [out, in] -> Shard(0); bias [out] -> Shard(0).
-                shard_dim, other_dim = 0, 1
+                shard_dim = 0
             elif isinstance(style, RowwiseParallel):
                 # RowwiseParallel: weight [out, in] -> Shard(1); bias [out] -> Replicate.
-                shard_dim, other_dim = 1, 0
+                shard_dim = 1
             else:
                 raise RuntimeError(f"Unsupported text encoder TP style {style!r}")
             if weight.shape[shard_dim] % world_size != 0:
